@@ -60,15 +60,12 @@ pub trait Shortcuts {
     /// registered, if they can.
     fn set(&mut self, which: Shortcut, text: &str) -> Result<(), String>;
 
-    /// Applies several shortcut changes together, releasing changed bindings
-    /// first so swapped or chained shortcuts succeed.
-    fn set_all(&mut self, changes: &[(Shortcut, &str)]) -> PerShortcut<Option<String>> {
-        let mut errors = PerShortcut::default();
-        for &(which, text) in changes {
-            *errors.get_mut(which) = self.set(which, text).err();
-        }
-        errors
-    }
+    /// Applies several shortcut changes together, as [`apply_shortcut_batch`]
+    /// does. Returns why each refused one was.
+    fn set_all(&mut self, changes: &[(Shortcut, &str)]) -> PerShortcut<Option<String>>;
+
+    /// Gives up the keys of `which`, if it has any.
+    fn release(&mut self, which: Shortcut);
 
     /// Whether Stenna has working keys for `which`.
     fn is_registered(&self, which: Shortcut) -> bool;
@@ -223,14 +220,26 @@ impl Shortcuts for Hotkeys {
         )
     }
 
+    fn release(&mut self, which: Shortcut) {
+        let held = self.is_held(which);
+        if let Some(keys) = self.keys.get_mut(which).take()
+            && held
+            && let Err(error) = self.manager.unregister(keys)
+        {
+            log::error!("could not unregister {keys}: {error}");
+        }
+    }
+
     fn is_registered(&self, which: Shortcut) -> bool {
         self.keys.get(which).is_some()
     }
 }
 
-/// Validates and applies a batch of shortcut changes atomically, releasing
-/// changing held keys before registering new ones so swaps and chains succeed.
-fn apply_shortcut_batch(
+/// Applies several shortcut changes together. Changed keys are all released
+/// before new ones are registered, so swaps and chains succeed. If the system
+/// refuses one, all go back and the rest are tried again without it, so none
+/// ends up with the keys a refused one still needs.
+pub(crate) fn apply_shortcut_batch(
     keys: &mut PerShortcut<Option<HotKey>>,
     is_held: impl Fn(Shortcut) -> bool,
     mut register: impl FnMut(HotKey) -> Result<(), String>,
@@ -238,103 +247,88 @@ fn apply_shortcut_batch(
     changes: &[(Shortcut, &str)],
 ) -> PerShortcut<Option<String>> {
     let mut errors = PerShortcut::default();
-    let mut parsed: Vec<(Shortcut, HotKey, Option<HotKey>)> = Vec::new();
-    let mut final_keys = keys.clone();
-
+    let mut wanted: Vec<(Shortcut, HotKey)> = Vec::new();
     for &(which, text) in changes {
         match settings::validate_shortcut(text) {
-            Ok(new) => {
-                let old = *keys.get(which);
-                if old != Some(new) {
-                    *final_keys.get_mut(which) = Some(new);
-                    parsed.push((which, new, old));
-                }
-            }
-            Err(error) => {
-                *errors.get_mut(which) = Some(error);
-            }
+            Ok(new) if *keys.get(which) != Some(new) => wanted.push((which, new)),
+            Ok(_) => {}
+            Err(error) => *errors.get_mut(which) = Some(error),
         }
     }
+    let mut unregister = |key| {
+        if let Err(error) = unregister(key) {
+            log::error!("could not unregister {key}: {error}");
+        }
+    };
 
-    // Reject duplicates within the resulting shortcut set (iterating to a
-    // fixed point so restoring a rejected shortcut cannot re-introduce a
-    // collision with another accepted change).
-    let mut to_apply = parsed;
     loop {
-        let mut removed_any = false;
-        let mut next = Vec::with_capacity(to_apply.len());
-        for (which, new, old) in to_apply {
-            if let Some(other) = Shortcut::ALL
-                .into_iter()
-                .find(|&other| other != which && *final_keys.get(other) == Some(new))
+        reject_duplicates(keys, &mut wanted, &mut errors);
+        let old = keys.clone();
+        for &(which, _) in &wanted {
+            if let Some(key) = keys.get_mut(which).take()
+                && is_held(which)
             {
-                *final_keys.get_mut(which) = old;
-                *errors.get_mut(which) = Some(format!("it is the {}", other.name()));
-                removed_any = true;
-            } else {
-                next.push((which, new, old));
+                unregister(key);
             }
         }
-        to_apply = next;
-        if !removed_any {
+        let mut refused = None;
+        for &(which, new) in &wanted {
+            if let Err(error) = register(new) {
+                refused = Some((which, error));
+                break;
+            }
+            // Registered only to find out that it can be.
+            if !is_held(which) {
+                unregister(new);
+            }
+            *keys.get_mut(which) = Some(new);
+        }
+        let Some((refused, error)) = refused else {
             break;
-        }
-    }
-
-    // Unregister all changing held keys first so swaps and chains succeed.
-    for &(which, _, old) in &to_apply {
-        if is_held(which)
-            && let Some(old) = old
-            && let Err(error) = unregister(old)
-        {
-            log::error!("could not unregister {old}: {error}");
-        }
-        *keys.get_mut(which) = None;
-    }
-
-    for (which, new, old) in to_apply {
-        let held = is_held(which);
-        // Re-check against live keys in case an earlier failure rolled back onto `new`.
-        if let Some(other) = Shortcut::ALL
-            .into_iter()
-            .find(|&other| other != which && *keys.get(other) == Some(new))
-        {
-            restore_old(keys, which, old, held, &mut register);
-            *errors.get_mut(which) = Some(format!("it is the {}", other.name()));
-            continue;
-        }
-        match register(new) {
-            Ok(()) => {
-                if !held && let Err(error) = unregister(new) {
-                    log::error!("could not give {new} back: {error}");
-                }
-                *keys.get_mut(which) = Some(new);
-            }
-            Err(error) => {
-                restore_old(keys, which, old, held, &mut register);
-                *errors.get_mut(which) = Some(error);
+        };
+        for &(which, _) in &wanted {
+            if let Some(key) = keys.get_mut(which).take()
+                && is_held(which)
+            {
+                unregister(key);
             }
         }
+        for &(which, _) in &wanted {
+            *keys.get_mut(which) = old
+                .get(which)
+                .filter(|&old| !is_held(which) || register(old).is_ok());
+        }
+        *errors.get_mut(refused) = Some(error);
+        wanted.retain(|&(which, _)| which != refused);
     }
-
     errors
 }
 
-fn restore_old(
-    keys: &mut PerShortcut<Option<HotKey>>,
-    which: Shortcut,
-    old: Option<HotKey>,
-    held: bool,
-    register: &mut impl FnMut(HotKey) -> Result<(), String>,
+/// Drops the changes that would give two shortcuts the same keys. Dropping
+/// one keeps its old keys, which another may want, so it starts over then.
+fn reject_duplicates(
+    keys: &PerShortcut<Option<HotKey>>,
+    wanted: &mut Vec<(Shortcut, HotKey)>,
+    errors: &mut PerShortcut<Option<String>>,
 ) {
-    let taken = old.is_some_and(|old| {
-        Shortcut::ALL
-            .into_iter()
-            .any(|other| other != which && *keys.get(other) == Some(old))
-    });
-    *keys.get_mut(which) = old
-        .filter(|_| !taken)
-        .filter(|&old| !held || register(old).is_ok());
+    let mut after = keys.clone();
+    for &(which, new) in wanted.iter() {
+        *after.get_mut(which) = Some(new);
+    }
+    while let Some((index, other)) = wanted
+        .iter()
+        .enumerate()
+        .find_map(|(index, &(which, new))| {
+            Shortcut::ALL
+                .into_iter()
+                .find(|&other| other != which && *after.get(other) == Some(new))
+                .map(|other| (index, other))
+        })
+    {
+        let (which, _) = wanted.remove(index);
+        *after.get_mut(which) = *keys.get(which);
+        *errors.get_mut(which) = Some(format!("it is the {}", other.name()));
+    }
 }
 
 #[cfg(test)]

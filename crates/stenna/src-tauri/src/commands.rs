@@ -7,7 +7,8 @@
 //! `(async)` runs a command off the main thread, so a slow read never holds
 //! up the window.
 
-use crate::settings::{self, SettingsChange, Shortcut};
+use crate::preferences::{Change, SettingChange};
+use crate::settings::{self, Shortcut};
 use crate::settings_bundle::{ExportSelection, SettingsBundle};
 use std::io::Read as _;
 use std::time::Duration;
@@ -30,9 +31,9 @@ use crate::themes::{self, CssFolder, UserCss};
 use crate::updates;
 use crate::views::{
     Detail, Devices, ExportFormat, Found, HarnessView, HeardPreview, HeldKeys, OverlayView,
-    Overview, Pack, People, PersonMeetingView, Placeholder, Redo, SettingChange,
-    SettingsExportOptions, SettingsImportOptions, SettingsImportPreview, SettingsImportResult,
-    ShortcutName, SpeechModel, TemplateText, WordKind, WordRule,
+    Overview, Pack, People, PersonMeetingView, Placeholder, Redo, SettingsExportOptions,
+    SettingsImportOptions, SettingsImportPreview, SettingsImportResult, ShortcutName, SpeechModel,
+    TemplateText, WordKind, WordRule,
 };
 
 /// Lines shown as examples of what a new word rule would change.
@@ -267,12 +268,7 @@ pub fn delete_template(shell: State<'_, Shell>, template: TemplateId) -> Answer<
     let TemplateId::Own(number) = template else {
         return Err("A built-in template cannot be deleted.".into());
     };
-    templates::delete_own(shell.data_dir(), number).map_err(text)?;
-    shell.reload_templates();
-    if shell.read(|state| state.settings.notes_template()) == template {
-        shell.change_setting(SettingsChange::NotesTemplate(TemplateId::default()));
-    }
-    Ok(())
+    shell.delete_template(number)
 }
 
 /// A blank title goes back to "Meeting N".
@@ -469,7 +465,7 @@ pub fn save_meeting(
         .set_file_name(transcript.file_name(Format::Markdown))
         .add_filter("Markdown", &["md"])
         .add_filter("Plain text", &["txt"]);
-    let folder = shell.read(|state| state.settings.export_folder.clone());
+    let folder = shell.read(|state| state.settings().export_folder.clone());
     if let Some(folder) = folder.or_else(std::env::home_dir) {
         dialog = dialog.set_directory(folder);
     }
@@ -597,7 +593,7 @@ pub fn play_mic_test(shell: State<'_, Shell>, id: u32) -> Answer<()> {
 
 #[tauri::command(async)]
 pub fn ollama_models(shell: State<'_, Shell>) -> Answer<Vec<String>> {
-    let Some(url) = shell.read(|state| state.settings.ollama_url().map(str::to_owned)) else {
+    let Some(url) = shell.read(|state| state.settings().ollama_url().map(str::to_owned)) else {
         return Err("Enter an Ollama server address first.".into());
     };
     stenna_core::notes::ollama::models(&url).map_err(text)
@@ -627,7 +623,7 @@ pub fn sign_in(runner: Runner) -> Answer<()> {
 
 #[tauri::command(async)]
 pub fn change_setting(shell: State<'_, Shell>, change: SettingChange) {
-    shell.change_setting(change.into());
+    shell.change_setting(change);
 }
 
 /// Maximum size of a settings import file we will read (16 MiB).
@@ -659,7 +655,7 @@ pub fn export_settings(
             } else {
                 Vec::new()
             };
-            Ok::<_, String>((state.settings.clone(), rules))
+            Ok::<_, String>((state.settings().clone(), rules))
         })?;
         let bundle = SettingsBundle::build(
             &selection,
@@ -786,7 +782,7 @@ pub fn choose_export_folder(app: AppHandle) {
             .set_title("Save meetings here")
             .pick_folder(move |folder| {
                 if let Some(folder) = folder.and_then(local) {
-                    let change = SettingsChange::ExportFolder(Some(folder));
+                    let change = Change::ExportFolder(folder);
                     chosen.state::<Shell>().change_setting(change);
                 }
             });
@@ -806,7 +802,7 @@ pub fn choose_calendar_file(app: AppHandle) {
             .add_filter("Calendar", &["ics"])
             .pick_file(move |file| {
                 if let Some(file) = file.and_then(local) {
-                    let change = SettingsChange::CalendarFile(Some(file));
+                    let change = Change::CalendarFile(file);
                     chosen.state::<Shell>().change_setting(change);
                 }
             });
@@ -877,7 +873,7 @@ pub fn record_shortcut(
         .unwrap_or(code);
     let keys = settings::shortcut(held.into(), key)?;
     shell.change(|state| state.capturing_shortcut = None);
-    shell.change_setting(SettingsChange::Hotkey(which.into(), keys));
+    shell.change_setting(Change::Shortcut(which.into(), keys));
     Ok(())
 }
 

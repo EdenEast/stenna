@@ -273,7 +273,7 @@ mod desktop {
                 loop {
                     if app
                         .state::<Shell>()
-                        .read(|state| state.settings.check_updates)
+                        .read(|state| state.settings().check_updates)
                     {
                         check(&app, false);
                     }
