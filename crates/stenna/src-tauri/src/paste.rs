@@ -10,7 +10,8 @@
 //!   text on the clipboard. Dictated text is kept out of clipboard history.
 //! - Linux (Wayland): `wl-copy` holds the clipboard, and `wtype` presses the
 //!   keys, or `ydotool` where the desktop refuses `wtype`, as GNOME does.
-//!   Untested so far.
+//!   Neither says which keys the user holds, so the portal's shortcut events
+//!   say when the shortcut is let go, and a short wait covers its modifiers.
 //! - macOS: ⌘V as a key event, also once every key is up. macOS drops it
 //!   unless the user allows Stenna under Accessibility, so Stenna asks for
 //!   that first and leaves the text on the clipboard. Untested so far.
@@ -134,6 +135,13 @@ pub enum Selected {
     Nothing,
     /// The copy keys could not be pressed, for the reason given.
     Unreadable(Pasted),
+}
+
+/// Notes that a global shortcut went down or came up, so that pasting waits
+/// for it: Wayland does not say which keys are held.
+#[cfg(target_os = "linux")]
+pub fn set_shortcut_held(held: bool) {
+    platform::SHORTCUT_HELD.store(held, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// Copies the selection in the app in front with its copy keys, and puts
@@ -583,6 +591,7 @@ mod platform {
     use std::env;
     use std::io::{self, Read, Write};
     use std::process::Stdio;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
@@ -602,8 +611,15 @@ mod platform {
         None => "kdotool",
     };
 
-    /// How long to give the user to let go of the shortcut before the copy
-    /// keys, since Wayland does not tell Stenna whether keys are held.
+    /// Whether a global shortcut is down, as the portal last said. Always
+    /// false where shortcuts do not come from the portal.
+    pub static SHORTCUT_HELD: AtomicBool = AtomicBool::new(false);
+    /// How long to wait for the user to let go of the shortcut.
+    const KEYS_UP_WITHIN: Duration = Duration::from_secs(2);
+    /// How long to give the user to let go of the modifiers as well. The
+    /// portal says a shortcut is up once its letter key is, with Ctrl and Alt
+    /// perhaps still down, and `stenna dictate` from a compositor binding
+    /// gives no key events at all.
     const KEYS_SETTLE: Duration = Duration::from_millis(250);
 
     /// Why a tool did not press the keys.
@@ -677,7 +693,10 @@ mod platform {
     }
 
     pub fn read_selection(with: PasteWith, overrides: &[PasteApp]) -> (Selected, Option<Window>) {
-        std::thread::sleep(KEYS_SETTLE);
+        // The copy keys must not mix with the shortcut's keys still held.
+        if !wait_for_keys_up() {
+            return (Selected::Unreadable(Pasted::KeysHeld), front().0);
+        }
         let front = front().0;
         // ydotool takes Linux key codes: Ctrl 29, Shift 42, C 46, Insert 110.
         let (wtype, ydotool): (&[&str], &[&str]) = match resolve_with(with, overrides) {
@@ -726,14 +745,24 @@ mod platform {
     }
 
     pub fn paste(text: &str, with: PasteWith, overrides: &[PasteApp], enter: bool) -> Pasted {
+        // Before the app is looked up, so the keys suit the app that gets them.
+        let copy_only = with == PasteWith::CopyOnly && overrides.is_empty();
+        let keys_up = copy_only || wait_for_keys_up();
         let with = resolve_with(with, overrides);
-        let old = (with != PasteWith::CopyOnly).then(read_clipboard).flatten();
+        let old = (keys_up && with != PasteWith::CopyOnly)
+            .then(read_clipboard)
+            .flatten();
         if let Err(error) = copy(Some(text)) {
             log::error!("could not copy the dictation with wl-copy: {error}");
             return Pasted::NoClipboard;
         }
         if with == PasteWith::CopyOnly {
             return Pasted::Copied;
+        }
+        // The held keys would turn the paste into another shortcut.
+        if !keys_up {
+            log::warn!("keys still held: the dictation stays copied");
+            return Pasted::KeysHeld;
         }
         if let Err(failure) = keys(with) {
             return failure.pasted();
@@ -751,6 +780,20 @@ mod platform {
             log::warn!("could not put the clipboard back: {error}");
         }
         Pasted::Sent
+    }
+
+    /// Waits for the shortcut to come up, then a moment for its modifiers.
+    /// False if it is still down after [`KEYS_UP_WITHIN`].
+    fn wait_for_keys_up() -> bool {
+        let since = Instant::now();
+        while SHORTCUT_HELD.load(Ordering::SeqCst) {
+            if since.elapsed() > KEYS_UP_WITHIN {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        thread::sleep(KEYS_SETTLE);
+        true
     }
 
     fn read_clipboard() -> Option<String> {
@@ -939,8 +982,26 @@ mod platform {
 
     #[cfg(test)]
     mod tests {
-        use super::{DETECT_TIMEOUT, run_output};
+        use super::{DETECT_TIMEOUT, KEYS_SETTLE, run_output, wait_for_keys_up};
+        use std::thread;
         use std::time::{Duration, Instant};
+
+        /// One test, since the shortcut's state is shared.
+        #[test]
+        fn pasting_waits_for_the_shortcut_to_come_up() {
+            crate::paste::set_shortcut_held(true);
+            let since = Instant::now();
+            let waiting = thread::spawn(wait_for_keys_up);
+            thread::sleep(Duration::from_millis(400));
+            assert!(!waiting.is_finished(), "it went on with the shortcut held");
+            crate::paste::set_shortcut_held(false);
+            assert!(waiting.join().unwrap());
+            assert!(since.elapsed() >= Duration::from_millis(400) + KEYS_SETTLE);
+
+            crate::paste::set_shortcut_held(true);
+            assert!(!wait_for_keys_up(), "it never came up");
+            crate::paste::set_shortcut_held(false);
+        }
 
         #[test]
         #[ignore = "requires a desktop session and STENNA_TEST_OPEN_APP naming an open application"]

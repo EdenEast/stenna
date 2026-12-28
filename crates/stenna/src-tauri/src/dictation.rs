@@ -298,10 +298,7 @@ pub enum Pasted {
     NoTool,
     Refused,
     /// Keys were still held; the text was left on the clipboard.
-    #[cfg_attr(
-        not(any(windows, target_os = "macos")),
-        expect(dead_code, reason = "only Windows and macOS wait for keys")
-    )]
+    #[cfg_attr(mobile, expect(dead_code, reason = "desktop only"))]
     KeysHeld,
     NoClipboard,
     /// The text was only copied: another window came in front.
