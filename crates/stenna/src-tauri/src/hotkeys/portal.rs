@@ -424,6 +424,7 @@ fn listen_signals(inner: &PortalInner, signals: MessageIterator) {
                 if sig_session == inner.current_session_path()
                     && let Some(action) = action_for_id(&id)
                 {
+                    crate::paste::set_shortcut_held(pressed);
                     inner.sink.on_action(action, pressed, at);
                 }
             }
@@ -476,6 +477,8 @@ fn listen_signals(inner: &PortalInner, signals: MessageIterator) {
             _ => {}
         }
     }
+    // Nothing would say so any more when the shortcut comes up.
+    crate::paste::set_shortcut_held(false);
 }
 
 fn portal_unique_owner(conn: &Connection) -> Result<OwnedUniqueName, String> {

@@ -94,6 +94,7 @@ Stenna only pastes when it can tell the window has not changed. Where it cannot 
 
 ## Limits
 
+- Let go of the shortcut to paste. If you hold it for more than about 2 seconds after you finish, the text stays on the clipboard, and the overlay says so.
 - Windows does not let Stenna paste into an app run as administrator. The text stays on the clipboard, and the overlay says so.
 - Only plain text is put back on the clipboard after pasting. An image on the clipboard is lost.
 
