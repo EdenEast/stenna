@@ -18,6 +18,23 @@ export default defineConfig({
   },
   build: {
     // The main window, and the dictation overlay's own window.
-    rollupOptions: { input: { main: "index.html", overlay: "overlay.html" } },
+    rolldownOptions: {
+      input: { main: "index.html", overlay: "overlay.html" },
+      // Libraries mark files "use client" for server rendering, which Stenna does not do.
+      checks: { moduleLevelDirective: false },
+      output: {
+        // Only the main window uses these large libraries. A chunk for each keeps
+        // every chunk under Vite's size limit. `$initial` leaves out what a
+        // library loads on demand.
+        codeSplitting: {
+          groups: [
+            // Before CodeMirror, whose group would otherwise take it as a dependency.
+            { name: "lezer", test: /node_modules[\\/]@lezer[\\/]/, tags: ["$initial"] },
+            { name: "codemirror", test: /node_modules[\\/]@codemirror[\\/]/, tags: ["$initial"] },
+            { name: "ui-sdk", test: /node_modules[\\/]@ui-sdk[\\/]core[\\/]/, tags: ["$initial"] },
+          ],
+        },
+      },
+    },
   },
 });
