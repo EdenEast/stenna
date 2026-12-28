@@ -84,19 +84,23 @@ try {
       assert.equal(await note.count(), 0, `${name} ${mode} has no note`);
       const { look, weak } = await page.evaluate(() => {
         const context = new OffscreenCanvas(1, 1).getContext("2d");
+        const secondary = getComputedStyle(document.body).getPropertyValue("--background-secondary");
+        const probe = document.body.appendChild(document.createElement("i"));
+        const cache = new Map();
         const light = (variable) => {
-          const probe = document.body.appendChild(document.createElement("i"));
+          if (cache.has(variable)) return cache.get(variable);
           probe.style.color = `var(${variable})`;
           context.fillStyle = getComputedStyle(probe).color;
-          probe.remove();
           // What can be seen through, such as a search match, lies on the side panel.
           const shown = context.fillStyle;
-          context.fillStyle = getComputedStyle(document.body).getPropertyValue("--background-secondary");
+          context.fillStyle = secondary;
           context.fillRect(0, 0, 1, 1);
           context.fillStyle = shown;
           context.fillRect(0, 0, 1, 1);
           const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          const value = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          cache.set(variable, value);
+          return value;
         };
         const ratio = (one, two) => {
           const [high, low] = [light(one), light(two)].sort((a, b) => b - a);
@@ -116,11 +120,13 @@ try {
           ["--text-on-accent", "--btn-primary", 4.5], ["--text-on-accent", "--btn-primary-hover", 4.5],
           ...["--ctl", "--unk"].flatMap((line) => pages.slice(0, 2).map((surface) => [line, surface, 3])),
         ];
-        return {
+        const result = {
           look: ["--bg2", "--side", "--btn-primary", "--sp0", "--sp3"].map((name) => getComputedStyle(document.body).getPropertyValue(name)).join(),
           weak: pairs.map(([ink, surface, least]) => ({ ink, surface, least, has: ratio(ink, surface) }))
             .filter(({ has, least }) => has < least).map(({ ink, surface, has }) => `${ink} on ${surface}: ${has.toFixed(2)}`),
         };
+        probe.remove();
+        return result;
       });
       assert.deepEqual(weak, [], `${name} ${mode} is readable`);
       looks.set(name, looks.get(name) + look);

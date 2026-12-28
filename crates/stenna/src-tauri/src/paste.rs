@@ -785,14 +785,18 @@ mod platform {
     /// Waits for the shortcut to come up, then a moment for its modifiers.
     /// False if it is still down after [`KEYS_UP_WITHIN`].
     fn wait_for_keys_up() -> bool {
+        wait_for_keys_up_with(KEYS_UP_WITHIN, KEYS_SETTLE)
+    }
+
+    fn wait_for_keys_up_with(timeout: Duration, settle: Duration) -> bool {
         let since = Instant::now();
         while SHORTCUT_HELD.load(Ordering::SeqCst) {
-            if since.elapsed() > KEYS_UP_WITHIN {
+            if since.elapsed() > timeout {
                 return false;
             }
             thread::sleep(Duration::from_millis(10));
         }
-        thread::sleep(KEYS_SETTLE);
+        thread::sleep(settle);
         true
     }
 
@@ -894,6 +898,10 @@ mod platform {
     }
 
     fn run_output(tool: &str, args: &[&str]) -> Option<String> {
+        run_output_with_timeout(tool, args, DETECT_TIMEOUT)
+    }
+
+    fn run_output_with_timeout(tool: &str, args: &[&str], timeout: Duration) -> Option<String> {
         let mut child = stenna_core::process::command(tool)
             .args(args)
             .stdout(Stdio::piped())
@@ -910,7 +918,7 @@ mod platform {
                 let _ = tx.send(buf);
             })
             .ok()?;
-        let deadline = Instant::now() + DETECT_TIMEOUT;
+        let deadline = Instant::now() + timeout;
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => {
@@ -982,24 +990,26 @@ mod platform {
 
     #[cfg(test)]
     mod tests {
-        use super::{DETECT_TIMEOUT, KEYS_SETTLE, run_output, wait_for_keys_up};
+        use super::{run_output, run_output_with_timeout, wait_for_keys_up_with};
         use std::thread;
         use std::time::{Duration, Instant};
 
         /// One test, since the shortcut's state is shared.
         #[test]
         fn pasting_waits_for_the_shortcut_to_come_up() {
+            let timeout = Duration::from_millis(120);
+            let settle = Duration::from_millis(25);
             crate::paste::set_shortcut_held(true);
             let since = Instant::now();
-            let waiting = thread::spawn(wait_for_keys_up);
-            thread::sleep(Duration::from_millis(400));
+            let waiting = thread::spawn(move || wait_for_keys_up_with(timeout, settle));
+            thread::sleep(Duration::from_millis(40));
             assert!(!waiting.is_finished(), "it went on with the shortcut held");
             crate::paste::set_shortcut_held(false);
             assert!(waiting.join().unwrap());
-            assert!(since.elapsed() >= Duration::from_millis(400) + KEYS_SETTLE);
+            assert!(since.elapsed() >= Duration::from_millis(40) + settle);
 
             crate::paste::set_shortcut_held(true);
-            assert!(!wait_for_keys_up(), "it never came up");
+            assert!(!wait_for_keys_up_with(timeout, settle), "it never came up");
             crate::paste::set_shortcut_held(false);
         }
 
@@ -1036,10 +1046,14 @@ mod platform {
 
         #[test]
         fn unresponsive_detection_returns_without_waiting_for_the_tool() {
+            let timeout = Duration::from_millis(60);
             let start = Instant::now();
-            assert_eq!(run_output("sh", &["-c", "exec sleep 10"]), None);
-            assert!(start.elapsed() >= DETECT_TIMEOUT);
-            assert!(start.elapsed() < Duration::from_secs(3));
+            assert_eq!(
+                run_output_with_timeout("sh", &["-c", "exec sleep 10"], timeout),
+                None
+            );
+            assert!(start.elapsed() >= timeout);
+            assert!(start.elapsed() < Duration::from_secs(1));
         }
     }
 }

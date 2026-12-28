@@ -180,11 +180,11 @@ mod tests {
 
     #[test]
     fn a_voice_gets_shorter_or_longer_but_keeps_its_pitch_and_level() {
-        let input = tone(3.0, 220.0);
+        let input = tone(1.2, 220.0);
         for speed in [0.75, 1.0, 1.25, 1.5, 2.0] {
             let out = stretch(&input, speed, 4_096);
             let length = seconds(&out);
-            assert!((length - 3.0 / speed).abs() < 0.05, "{speed}: {length} s");
+            assert!((length - 1.2 / speed).abs() < 0.05, "{speed}: {length} s");
             // The middle, away from where the tone starts and stops.
             let quarter = out.len() / 8 * 2;
             let middle = &out[quarter..3 * quarter];
@@ -203,14 +203,14 @@ mod tests {
 
     #[test]
     fn a_sound_keeps_its_place_in_the_meeting() {
-        // A beep after 2 s of silence is heard after 2 s / speed.
+        // A beep after 0.6 s of silence is heard after 0.6 s / speed.
         for speed in [0.75, 1.5, 2.0] {
-            let mut input = vec![0.0; 2 * RATE * 2];
-            input.extend(tone(1.0, 300.0));
+            let mut input = vec![0.0; 2 * (RATE * 3 / 5)];
+            input.extend(tone(0.4, 300.0));
             let out = stretch(&input, speed, 1_000);
             let first = out.iter().position(|s| s.abs() > 0.1).unwrap();
             let heard = seconds(&out[..first]);
-            assert!((heard - 2.0 / speed).abs() < 0.04, "{speed}: {heard} s");
+            assert!((heard - 0.6 / speed).abs() < 0.04, "{speed}: {heard} s");
         }
     }
 

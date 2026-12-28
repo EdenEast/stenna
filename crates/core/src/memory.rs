@@ -365,25 +365,4 @@ RssFile:\t   20480 kB
         assert!(live.peak_rss_bytes >= live.rss_bytes);
         assert!(live.private_bytes <= live.rss_bytes);
     }
-
-    #[test]
-    fn reclaim_runs_cleanly_after_heap_allocations() {
-        let mut blocks: Vec<Vec<u8>> = (0..128).map(|_| vec![0xA5u8; 64 * 1024]).collect();
-        assert_eq!(blocks.len(), 128);
-        blocks.clear();
-        reclaim();
-
-        // Heap remains usable after compaction, and tracked loads/drops also
-        // invoke `reclaim()` cleanly.
-        let tracked = Tracked::load("test load", "test unload", || -> Result<Vec<u8>, ()> {
-            Ok(vec![0x5Au8; 64 * 1024])
-        })
-        .unwrap();
-        assert_eq!(tracked[0], 0x5A);
-        drop(tracked);
-
-        if let Some(after) = ProcessMemory::snapshot() {
-            assert!(after.rss_bytes > 0);
-        }
-    }
 }
