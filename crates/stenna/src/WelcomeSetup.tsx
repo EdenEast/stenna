@@ -155,13 +155,11 @@ export function WelcomeSetup({
   };
 
   async function saveModelChoices(willDownload: boolean) {
-    if (selectedSpeechInfo?.installed || !overview.models.ready) {
-      // Send even when `speech === overview.models.inUse` so any pending switch
-      // from an earlier "Download now" click is cleared on the backend.
+    // A model that still has to download waits while the one in use works, so
+    // do not choose it unless it will download. Send one already in use too:
+    // that ends the wait for a model picked before.
+    if (selectedSpeechInfo?.installed || !overview.models.ready || willDownload) {
       await api.changeSetting({ kind: "speechModel", speech });
-    } else if (willDownload && speech !== overview.models.inUse) {
-      // Keep the current working model active until the chosen download completes.
-      await api.changeSetting({ kind: "speechModelWhenReady", speech });
     }
     if (!mobile) {
       const wasOn = everyday.way !== "exact";

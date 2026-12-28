@@ -35,6 +35,7 @@ mod modes;
 mod overlay;
 mod paste;
 mod player;
+mod preferences;
 #[cfg(mobile)]
 mod recorder;
 mod settings;

@@ -11,9 +11,7 @@ use crate::dictation::{Dictated, LiveDictation, Pill, Recipient};
 use crate::hotkeys::ShortcutsMode;
 use crate::library;
 use crate::modes::{DictationMode, LanguageModel, Runner, Way, Why};
-use crate::settings::{
-    self, CalendarChoice, OverlayAt, PasteApp, PasteWith, SecretUrl, SettingsChange, Shortcut,
-};
+use crate::settings::{self, CalendarChoice, OverlayAt, PasteApp, PasteWith, Shortcut};
 pub use crate::settings_bundle::ImportStrategy;
 use crate::state::AppState;
 use crate::updates::{self, UpdateStatus};
@@ -347,7 +345,7 @@ pub struct Models {
 impl Models {
     fn new(state: &AppState) -> Self {
         Self {
-            in_use: state.settings.speech_model().into(),
+            in_use: state.settings().speech_model().into(),
             ready: state.models_ready(),
             shared_size: models::SHARED.iter().map(|file| file.size).sum(),
             speech: models::SpeechModel::ALL
@@ -721,30 +719,31 @@ pub struct CalendarSettings {
 impl CalendarSettings {
     fn from_state(state: &AppState) -> Self {
         let cal = &state.calendar;
-        let source = state.settings.calendar_source(&cal.links);
+        let links = state.preferences.links();
+        let source = state.settings().calendar_source(links);
         let configured = !matches!(source, stenna_core::calendar::CalendarSource::Off);
         let source_label = match &source {
             stenna_core::calendar::CalendarSource::Off => None,
             stenna_core::calendar::CalendarSource::File(path) => path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned()),
-            stenna_core::calendar::CalendarSource::Url(_) => cal.links.host(),
+            stenna_core::calendar::CalendarSource::Url(_) => links.host(),
         };
         Self {
-            choice: state.settings.calendar,
+            choice: state.settings().calendar,
             configured,
             source_label,
             file: state
-                .settings
+                .settings()
                 .calendar_file
                 .as_ref()
                 .map(|path| path.display().to_string()),
-            has_url: cal.links.has_url(),
-            url_host: cal.links.host(),
+            has_url: links.has_url(),
+            url_host: links.host(),
             status: cal.status.clone(),
             updated_at: cal.updated_at.map(unix_ms),
             error: cal.feed_error.clone(),
-            url_error: cal.url_error.clone(),
+            url_error: state.preferences.refused().calendar_link.clone(),
             source_seq: cal.source_seq,
             links_seq: cal.links_seq,
         }
@@ -1038,7 +1037,7 @@ pub struct OverlayView {
 impl OverlayView {
     /// `None` hides the overlay.
     pub fn new(state: &AppState) -> Option<Self> {
-        let settings = &state.settings;
+        let settings = state.settings();
         let modes = &settings.modes;
         let dictation = &state.dictation;
         let using = dictation.using.as_ref();
@@ -1084,7 +1083,7 @@ impl OverlayView {
 fn shortcut_keys(state: &AppState, which: Shortcut) -> String {
     match state.shortcuts_mode {
         ShortcutsMode::Portal => state.portal_triggers.shortcuts.get(which).clone(),
-        ShortcutsMode::Own => state.settings.hotkey(which).to_owned(),
+        ShortcutsMode::Own => state.settings().hotkey(which).to_owned(),
         ShortcutsMode::External => String::new(),
     }
 }
@@ -1428,130 +1427,6 @@ pub enum ShortcutName {
     ChangeMode,
 }
 
-/// A preference the window may set directly. A new shortcut and the export
-/// folder have their own commands, which check or ask for the value.
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(test, derive(TS))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[cfg_attr(test, ts(export, export_to = "../../src/bindings.ts"))]
-pub enum SettingChange {
-    Mic {
-        device: Option<String>,
-    },
-    Output {
-        device: Option<String>,
-    },
-    ExportOff,
-    Calendar {
-        choice: CalendarChoice,
-    },
-    CalendarFileOff,
-    CalendarUrl {
-        #[cfg_attr(test, ts(type = "string"))]
-        url: SecretUrl,
-    },
-    /// The whole Obsidian section, checked together.
-    Obsidian {
-        on: bool,
-        vault: String,
-        folder: String,
-        name: String,
-        template: Option<String>,
-        create: bool,
-        transcript: bool,
-    },
-    NotesModel {
-        language: Option<LanguageModel>,
-    },
-    OllamaUrl {
-        url: String,
-    },
-    AutoNotes {
-        on: bool,
-    },
-    CommandModel {
-        language: Option<LanguageModel>,
-    },
-    NotesTemplate {
-        #[cfg_attr(test, ts(type = "string"))]
-        template: TemplateId,
-    },
-    DefaultShortcut {
-        which: ShortcutName,
-    },
-    PlaybackSpeed {
-        percent: u16,
-    },
-    Chimes {
-        on: bool,
-    },
-    ConsentReminder {
-        on: bool,
-    },
-    CheckUpdates {
-        on: bool,
-    },
-    ReleaseWindowMemory {
-        on: bool,
-    },
-    PasteWith {
-        with: PasteWith,
-    },
-    SetPasteApp {
-        app: String,
-        with: PasteWith,
-    },
-    RemovePasteApp {
-        app: String,
-    },
-    PasteSpace {
-        on: bool,
-    },
-    PasteEnter {
-        on: bool,
-    },
-    DictationOverlay {
-        on: bool,
-    },
-    OverlayAt {
-        at: OverlayAt,
-    },
-    UnloadSpeechModel {
-        minutes: Option<u16>,
-    },
-    SpeechModel {
-        speech: SpeechModel,
-    },
-    SpeechModelWhenReady {
-        speech: SpeechModel,
-    },
-    /// Adds the mode if no mode has its id.
-    SaveMode {
-        mode: DictationMode,
-    },
-    DeleteMode {
-        id: u32,
-    },
-    /// Makes an app use a mode, and no other.
-    GiveApp {
-        app: String,
-        mode: u32,
-    },
-    /// Makes an app use Everyday again.
-    TakeApp {
-        app: String,
-    },
-    KeepPickedMode {
-        on: bool,
-    },
-    RecordDictationInMeeting {
-        on: bool,
-    },
-    SetupCompleted {
-        done: bool,
-    },
-}
-
 /// Keys held with a key press.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[cfg_attr(test, derive(TS))]
@@ -1583,69 +1458,6 @@ impl From<ShortcutName> for Shortcut {
             ShortcutName::PasteLast => Self::PasteLast,
             ShortcutName::Command => Self::Command,
             ShortcutName::ChangeMode => Self::ChangeMode,
-        }
-    }
-}
-
-impl From<SettingChange> for SettingsChange {
-    fn from(change: SettingChange) -> Self {
-        match change {
-            SettingChange::Mic { device } => Self::Mic(device),
-            SettingChange::Output { device } => Self::Output(device),
-            SettingChange::ExportOff => Self::ExportFolder(None),
-            SettingChange::Calendar { choice } => Self::Calendar(choice),
-            SettingChange::CalendarFileOff => Self::CalendarFile(None),
-            SettingChange::CalendarUrl { url } => Self::CalendarUrl(url),
-            SettingChange::Obsidian {
-                on,
-                vault,
-                folder,
-                name,
-                template,
-                create,
-                transcript,
-            } => Self::Obsidian(settings::ObsidianSettings {
-                on,
-                vault,
-                folder,
-                name,
-                template,
-                create_on_record: create,
-                include_transcript: transcript,
-            }),
-            SettingChange::NotesModel { language } => Self::NotesModel(language),
-            SettingChange::OllamaUrl { url } => Self::OllamaUrl(url),
-            SettingChange::AutoNotes { on } => Self::AutoNotes(on),
-            SettingChange::CommandModel { language } => Self::CommandModel(language),
-            SettingChange::NotesTemplate { template } => Self::NotesTemplate(template),
-            SettingChange::DefaultShortcut { which } => {
-                let which = Shortcut::from(which);
-                Self::Hotkey(which, which.default_keys().to_owned())
-            }
-            SettingChange::PlaybackSpeed { percent } => Self::PlaybackSpeed(percent),
-            SettingChange::Chimes { on } => Self::Chimes(on),
-            SettingChange::ConsentReminder { on } => Self::ConsentReminder(on),
-            SettingChange::CheckUpdates { on } => Self::CheckUpdates(on),
-            SettingChange::ReleaseWindowMemory { on } => Self::ReleaseWindowMemory(on),
-            SettingChange::PasteWith { with } => Self::PasteWith(with),
-            SettingChange::SetPasteApp { app, with } => Self::SetPasteApp { app, with },
-            SettingChange::RemovePasteApp { app } => Self::RemovePasteApp { app },
-            SettingChange::PasteSpace { on } => Self::PasteSpace(on),
-            SettingChange::PasteEnter { on } => Self::PasteEnter(on),
-            SettingChange::DictationOverlay { on } => Self::DictationOverlay(on),
-            SettingChange::OverlayAt { at } => Self::OverlayAt(at),
-            SettingChange::UnloadSpeechModel { minutes } => Self::UnloadSpeechModel(minutes),
-            SettingChange::SpeechModel { speech } => Self::SpeechModel(speech.into()),
-            SettingChange::SpeechModelWhenReady { speech } => {
-                Self::SpeechModelWhenReady(speech.into())
-            }
-            SettingChange::SaveMode { mode } => Self::SaveMode(mode),
-            SettingChange::DeleteMode { id } => Self::DeleteMode(id),
-            SettingChange::GiveApp { app, mode } => Self::GiveApp { app, mode },
-            SettingChange::TakeApp { app } => Self::TakeApp { app },
-            SettingChange::KeepPickedMode { on } => Self::KeepPickedMode(on),
-            SettingChange::RecordDictationInMeeting { on } => Self::RecordDictationInMeeting(on),
-            SettingChange::SetupCompleted { done } => Self::SetupCompleted(done),
         }
     }
 }
@@ -1705,7 +1517,7 @@ impl Overview {
                 meeting: live.meeting.get(),
                 paused: live.is_paused(),
                 recorded: ms(live.recorded()),
-                remind: state.settings.consent_reminder && !live.reminder_dismissed,
+                remind: state.settings().consent_reminder && !live.reminder_dismissed,
                 calendar_event_id: state.calendar.recording_event.clone(),
             }),
             processing: state
@@ -1782,7 +1594,7 @@ impl MeetingItem {
 
 impl Settings {
     fn new(state: &AppState) -> Self {
-        let settings = &state.settings;
+        let settings = state.settings();
         let shortcut = |which: Shortcut| ShortcutSetting {
             keys: if state.shortcuts_mode == ShortcutsMode::Portal {
                 state.portal_triggers.shortcuts.get(which).clone()
@@ -1790,7 +1602,7 @@ impl Settings {
                 settings.hotkey(which).to_owned()
             },
             default_keys: which.default_keys().to_owned(),
-            error: state.hotkey_errors.get(which).clone(),
+            error: state.preferences.refused().shortcuts.get(which).clone(),
             capturing: state.capturing_shortcut == Some(which),
         };
         let cancel = ShortcutSetting {
@@ -1861,7 +1673,7 @@ impl Settings {
                 template: settings.obsidian.template.clone(),
                 create_on_record: settings.obsidian.create_on_record,
                 include_transcript: settings.obsidian.include_transcript,
-                error: state.obsidian_error.clone(),
+                error: state.preferences.refused().obsidian.clone(),
             },
             playback_speed: settings.playback_speed,
             chimes: settings.chimes,
@@ -2085,6 +1897,7 @@ mod tests {
     use stenna_core::store::{Processed, Store, track_path};
 
     use super::*;
+    use crate::preferences::{Preferences, Refused};
     use crate::state::Playhead;
 
     fn at(seconds: u64) -> Duration {
@@ -2125,12 +1938,13 @@ mod tests {
         let store = Store::open(&data).unwrap();
         let library = Library::open(&data).unwrap();
         let installed = vec![models::SpeechModel::default().into()];
-        let state = AppState::new(
-            installed,
-            library,
+        let preferences = Preferences::new(
             settings::Settings::default(),
-            Vec::new(),
+            settings::CalendarLinks::default(),
+            Refused::default(),
+            dir.path(),
         );
+        let state = AppState::new(installed, library, preferences, Vec::new());
         (dir, store, state)
     }
 
@@ -2402,17 +2216,23 @@ mod tests {
     #[test]
     fn ollama_recipient_reflects_whether_the_address_is_unset_local_or_remote() {
         let (_dir, _store, mut state) = setup();
-        state.settings.ollama_url = None;
+        state
+            .preferences
+            .edit(|settings| settings.ollama_url = None);
         let unset = Overview::new(&state, 0, 0).settings.notes;
         assert_eq!(unset.ollama_url, None);
         assert_eq!(unset.ollama_to, Recipient::ThisDevice);
 
-        state.settings.ollama_url = Some("http://localhost:11434".to_owned());
+        state
+            .preferences
+            .edit(|settings| settings.ollama_url = Some("http://localhost:11434".to_owned()));
         let local = Overview::new(&state, 0, 0).settings.notes;
         assert_eq!(local.ollama_url.as_deref(), Some("http://localhost:11434"));
         assert_eq!(local.ollama_to, Recipient::ThisDevice);
 
-        state.settings.ollama_url = Some("http://100.64.0.5:11434".to_owned());
+        state
+            .preferences
+            .edit(|settings| settings.ollama_url = Some("http://100.64.0.5:11434".to_owned()));
         let remote = Overview::new(&state, 0, 0).settings.notes;
         assert_eq!(
             remote.ollama_url.as_deref(),

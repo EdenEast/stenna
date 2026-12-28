@@ -23,7 +23,7 @@ use stenna_core::obsidian::{NamePattern, ObsidianSetup, VaultFolder, VaultName};
 use serde::{Deserialize, Serialize};
 use stenna_core::NotesSetup;
 
-use crate::modes::{DictationMode, LanguageModel, Modes, OldCleanup, Runner};
+use crate::modes::{LanguageModel, Modes, OldCleanup, Runner};
 
 /// The recording shortcut until the user picks another.
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+R";
@@ -401,67 +401,6 @@ pub enum OverlayAt {
     Bottom,
     /// Suits chat apps and terminals, which type at the bottom.
     Top,
-}
-
-/// One preference edit, applied to the latest settings by the shell.
-#[derive(Debug)]
-pub enum SettingsChange {
-    Mic(Option<String>),
-    Output(Option<String>),
-    Hotkey(Shortcut, String),
-    ExportFolder(Option<PathBuf>),
-    Calendar(CalendarChoice),
-    CalendarFile(Option<PathBuf>),
-    CalendarUrl(SecretUrl),
-    Obsidian(ObsidianSettings),
-    /// The language model that writes meeting notes; `None` writes none.
-    NotesModel(Option<LanguageModel>),
-    OllamaUrl(String),
-    AutoNotes(bool),
-    CommandModel(Option<LanguageModel>),
-    NotesTemplate(TemplateId),
-    /// In percent.
-    PlaybackSpeed(u16),
-    Chimes(bool),
-    ConsentReminder(bool),
-    CheckUpdates(bool),
-    ReleaseWindowMemory(bool),
-    PasteWith(PasteWith),
-    SetPasteApp {
-        app: String,
-        with: PasteWith,
-    },
-    RemovePasteApp {
-        app: String,
-    },
-    PasteSpace(bool),
-    PasteEnter(bool),
-    DictationOverlay(bool),
-    OverlayAt(OverlayAt),
-    /// Minutes; `None` keeps the model loaded.
-    UnloadSpeechModel(Option<u16>),
-    SpeechModel(SpeechModel),
-    /// Switches to this speech model once its download finishes, keeping the
-    /// currently installed model active meanwhile.
-    SpeechModelWhenReady(SpeechModel),
-    /// Internal: switches to `speech` only if it is still the pending download
-    /// switch and installed, checked atomically inside `apply_settings`.
-    ActivatePendingSpeech(SpeechModel),
-    /// Adds a dictation mode, or changes the one with its id.
-    SaveMode(DictationMode),
-    DeleteMode(u32),
-    /// Makes an app use a mode, and no other.
-    GiveApp {
-        app: String,
-        mode: u32,
-    },
-    /// Makes an app use Everyday again.
-    TakeApp {
-        app: String,
-    },
-    KeepPickedMode(bool),
-    RecordDictationInMeeting(bool),
-    SetupCompleted(bool),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1073,7 +1012,7 @@ mod tests {
     use stenna_core::notes::Thinking;
 
     use super::*;
-    use crate::modes::{AppMode, LanguageModel, Runner, Way};
+    use crate::modes::{AppMode, DictationMode, LanguageModel, Runner, Way};
 
     #[test]
     fn missing_and_damaged_files_give_defaults() {
@@ -1715,13 +1654,9 @@ mod tests {
         CalendarLinks::default().save(&links_file).unwrap();
         assert!(!links_file.exists());
 
-        let change = SettingsChange::CalendarUrl(secret.into());
+        let change = crate::preferences::SettingChange::CalendarUrl { url: secret.into() };
         assert!(!format!("{change:?}").contains("secret-token"));
         assert!(format!("{change:?}").contains("[redacted]"));
-
-        let view = crate::views::SettingChange::CalendarUrl { url: secret.into() };
-        assert!(!format!("{view:?}").contains("secret-token"));
-        assert!(format!("{view:?}").contains("[redacted]"));
     }
 
     #[test]

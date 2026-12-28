@@ -31,7 +31,8 @@ use crate::modes::{LanguageModel, Modes};
 #[cfg(desktop)]
 use crate::overlay::{self, Place};
 use crate::paste::{self, Destination, Front, Paste};
-use crate::settings::{self, PasteWith, PerShortcut, Settings, SettingsChange, Shortcut};
+use crate::preferences::{Applied, Change, Preferences, Refused, SettingChange};
+use crate::settings::{self, PasteWith, PerShortcut, Settings, Shortcut};
 use crate::settings_bundle::{ImportStrategy, ImportedModes, SettingsBundle};
 use crate::state::{AppState, Playhead, Start, WelcomeLaunch};
 use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
@@ -95,7 +96,6 @@ pub struct Shell {
     #[cfg(target_os = "linux")]
     portal: Mutex<Option<PortalHandle>>,
     data_dir: DataDir,
-    settings_path: PathBuf,
     /// Audio comes from files, so no device may be used (see [`replay`]).
     replaying: bool,
     /// Set once quitting starts, so no chime plays as the app closes.
@@ -208,10 +208,9 @@ impl Shell {
         if let Err(error) = models::move_old_folders(&data_dir.models()) {
             log::warn!("could not move old model folders: {error}");
         }
-        let settings_path = settings::path(data_dir.root());
-        let (mut settings, settings_problem) = Settings::load(&settings_path);
-        let links_path = settings::calendar_links_path(data_dir.root());
-        let (calendar_links, links_problem) = settings::CalendarLinks::load(&links_path);
+        let (mut settings, settings_problem) = Settings::load(&settings::path(data_dir.root()));
+        let (calendar_links, links_problem) =
+            settings::CalendarLinks::load(&settings::calendar_links_path(data_dir.root()));
         let templates = templates::list(data_dir);
         let chosen = settings.notes_template();
         if !templates.iter().any(|template| template.id == chosen) {
@@ -247,16 +246,17 @@ impl Shell {
         {
             settings.setup_completed = true;
         }
-        let mut state = AppState::new(installed, library, settings, templates);
+        let refused = Refused {
+            shortcuts: start_hotkeys(app, &settings),
+            calendar_link: links_problem,
+            ..Refused::default()
+        };
+        let preferences = Preferences::new(settings, calendar_links, refused, data_dir.root());
+        let mut state = AppState::new(installed, library, preferences, templates);
         state.welcome_launch = welcome_launch;
-        state.calendar.links = calendar_links;
         if let Some(problem) = settings_problem {
             state.problem(problem);
         }
-        if let Some(problem) = links_problem {
-            state.calendar.url_error = Some(problem);
-        }
-        state.hotkey_errors = start_hotkeys(app, &state.settings);
         let bridge_app = app.clone();
         let bridge = thread::Builder::new()
             .name("engine-bridge".into())
@@ -291,7 +291,6 @@ impl Shell {
             portal: Mutex::new(None),
             dictating: Mutex::new(()),
             data_dir: data_dir.clone(),
-            settings_path,
             replaying,
             quitting: AtomicBool::new(false),
             download_cancel_seq: AtomicU64::new(0),
@@ -312,7 +311,8 @@ impl Shell {
     /// preferred model first.
     pub fn first_run(&self) {
         let missing = self.read(|state| {
-            (!state.show_welcome() && !state.models_ready()).then(|| state.settings.speech_model())
+            (!state.show_welcome() && !state.models_ready())
+                .then(|| state.settings().speech_model())
         });
         if let Some(speech) = missing {
             log::info!("{speech} missing: downloading");
@@ -458,7 +458,7 @@ impl Shell {
         if !chime && cfg!(desktop) {
             return self.start_capture(title);
         }
-        let output = self.read(|state| state.settings.output.clone());
+        let output = self.read(|state| state.settings().output.clone());
         let app = self.app.clone();
         let title_fallback = title.clone();
         let spawned = thread::Builder::new().name("start".into()).spawn(move || {
@@ -479,7 +479,7 @@ impl Shell {
         self.stop_mic_test(None);
         #[cfg(mobile)]
         if !self.replaying {
-            let mic = self.read(|state| state.settings.mic.clone());
+            let mic = self.read(|state| state.settings().mic.clone());
             self.app.state::<Recorder>().use_mic(mic.as_deref());
         }
         // Started from the calendar: the meeting is stored with its event,
@@ -503,7 +503,7 @@ impl Shell {
         if self.replaying || self.quitting.load(Ordering::SeqCst) {
             return;
         }
-        let output = self.read(|state| state.settings.output.clone());
+        let output = self.read(|state| state.settings().output.clone());
         let spawned = thread::Builder::new().name("chime".into()).spawn(move || {
             if let Err(error) = chime.play(output.as_deref()) {
                 log::warn!("could not play the {chime:?} chime: {error}");
@@ -573,7 +573,7 @@ impl Shell {
         let dictation = &ui.state.dictation;
         let pill_seq = dictation.pill_seq;
         let pill = (pill_seq != ui.pill_seq).then(|| OverlayView::new(&ui.state));
-        let overlay_on = ui.state.settings.dictation_overlay;
+        let overlay_on = ui.state.settings().dictation_overlay;
         let own = ui.state.shortcuts_mode == ShortcutsMode::Own;
         let held = HeldKeys {
             escape: own && dictation.can_cancel(),
@@ -700,7 +700,7 @@ impl Shell {
             self.play_chime(chime);
         }
         if let Some(speech) = reaction.activate_speech {
-            self.change_setting(SettingsChange::ActivatePendingSpeech(speech));
+            self.change_setting(Change::ActivatePendingSpeech(speech));
         }
         if let Some(next) = reaction.next_download {
             let sent = {
@@ -782,7 +782,7 @@ impl Shell {
             (Shortcut::Dictate, true) => self.dictate(|d| d.press(at)),
             (Shortcut::Dictate, false) => self.dictate(|d| d.release(at)),
             (Shortcut::Command, true) => {
-                let writer = self.read(|state| state.settings.command_writer());
+                let writer = self.read(|state| state.settings().command_writer());
                 self.dictate(|d| d.press_command(at, writer));
             }
             // The keys are up, so the selection can be copied.
@@ -825,7 +825,7 @@ impl Shell {
 
     /// Starts or finishes a hands-free command, as `stenna command` does.
     pub fn toggle_command(&self) {
-        let writer = self.read(|state| state.settings.command_writer());
+        let writer = self.read(|state| state.settings().command_writer());
         self.dictate(|d| d.toggle_command(writer));
         self.read_selection();
     }
@@ -863,8 +863,12 @@ impl Shell {
         let Some(run) = self.change(|state| state.dictation.selection_wanted()) else {
             return;
         };
-        let (with, overrides) =
-            self.read(|state| (state.settings.paste_with, state.settings.paste_apps.clone()));
+        let (with, overrides) = self.read(|state| {
+            (
+                state.settings().paste_with,
+                state.settings().paste_apps.clone(),
+            )
+        });
         let app = self.app.clone();
         let spawned = thread::Builder::new()
             .name("selection".into())
@@ -950,7 +954,7 @@ impl Shell {
     /// managed by Tauri so callbacks can access it directly without polling.
     #[cfg(target_os = "linux")]
     pub fn start_portal_hotkeys(&self) {
-        let settings = self.read(|state| state.settings.clone());
+        let settings = self.read(|state| state.settings().clone());
         let sink = Arc::new(ShellPortalSink {
             app: self.app.clone(),
         });
@@ -979,7 +983,7 @@ impl Shell {
             // The chime plays as the microphone opens, except while a meeting
             // records so it does not play into the meeting's system audio.
             let opens_mic = dictation || command == Command::StartInstruction;
-            if opens_mic && self.read(|state| state.settings.chimes && !state.is_recording()) {
+            if opens_mic && self.read(|state| state.settings().chimes && !state.is_recording()) {
                 self.play_chime(Chime::Start);
             }
             self.send_now(command);
@@ -1026,10 +1030,10 @@ impl Shell {
     fn paste(&self, text: String, into: Destination, dictated: bool) {
         let request = self.read(|state| Paste {
             text,
-            with: state.settings.paste_with,
-            overrides: state.settings.paste_apps.clone(),
-            space: dictated && state.settings.paste_space,
-            enter: dictated && state.settings.paste_enter,
+            with: state.settings().paste_with,
+            overrides: state.settings().paste_apps.clone(),
+            space: dictated && state.settings().paste_space,
+            enter: dictated && state.settings().paste_enter,
             into,
         });
         let app = self.app.clone();
@@ -1087,7 +1091,7 @@ impl Shell {
     /// Whether closing the main window destroys its `WebView` to free memory.
     #[cfg(desktop)]
     pub fn release_window_memory(&self) -> bool {
-        locked(&self.ui).state.settings.release_window_memory
+        locked(&self.ui).state.settings().release_window_memory
     }
 
     /// Brings the window forward, recreating it if it was closed to the tray.
@@ -1355,40 +1359,39 @@ impl Shell {
 
     /// Applies and saves one preference, on the main thread, where the
     /// shortcuts are. The outcome shows in the next overview.
-    pub fn change_setting(&self, change: SettingsChange) {
-        self.on_main_thread(move |shell| {
-            let speed_changed = matches!(change, SettingsChange::PlaybackSpeed(_));
-            let (commands, ()) = shell.apply_settings_on_main_thread(|state, shortcuts, path| {
-                (state.apply_settings(change, shortcuts, path), ())
-            });
-            shell.dispatch_settings_commands(commands, speed_changed);
+    pub fn change_setting(&self, change: impl Into<Change>) {
+        let change = change.into();
+        self.on_main_thread(move |shell| shell.change_setting_on_main_thread(change));
+    }
+
+    fn change_setting_on_main_thread(&self, change: impl Into<Change>) {
+        self.apply_settings_on_main_thread(|state, shortcuts| {
+            (state.apply_settings(change, shortcuts), ())
         });
     }
 
+    /// Changes settings with `f`, then does what follows from it.
     fn apply_settings_on_main_thread<R>(
         &self,
-        f: impl FnOnce(&mut AppState, Option<&mut dyn Shortcuts>, &Path) -> (Vec<Command>, R),
-    ) -> (Vec<Command>, R) {
-        HOTKEYS.with_borrow_mut(|hotkeys| {
-            let (commands, out, _) = self.change_before_emit(
+        f: impl FnOnce(&mut AppState, Option<&mut dyn Shortcuts>) -> (Applied, R),
+    ) -> R {
+        let (applied, out) = HOTKEYS.with_borrow_mut(|hotkeys| {
+            self.change_before_emit(
                 |state| {
-                    let before_seq = state.calendar.source_seq;
                     let shortcuts = hotkeys.as_mut().map(|h| h as &mut dyn Shortcuts);
-                    let (commands, out) = f(state, shortcuts, &self.settings_path);
-                    let next_calendar = (state.calendar.source_seq != before_seq)
-                        .then(|| state.settings.calendar_source(&state.calendar.links));
-                    ((commands, out, next_calendar), false)
+                    (f(state, shortcuts), false)
                 },
-                |(_, _, next_calendar)| {
+                |(applied, _)| {
                     // Queue the new calendar source before emitting `overview`
                     // so the frontend's refetch always hits the new source.
-                    if let Some(source) = next_calendar {
+                    if let Some(source) = &applied.calendar {
                         self.use_calendar(source.clone());
                     }
                 },
-            );
-            (commands, out)
-        })
+            )
+        });
+        self.dispatch_settings_commands(applied.commands, applied.playback_speed_changed);
+        out
     }
 
     fn dispatch_settings_commands(&self, commands: Vec<Command>, speed_changed: bool) {
@@ -1621,25 +1624,12 @@ impl Shell {
     ) -> Result<ImportedModes, String> {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         self.on_main_thread(move |shell| {
-            let speed_before = shell.read(|state| state.settings.playback_speed);
-            let (commands, outcome) =
-                shell.apply_settings_on_main_thread(|state, shortcuts, path| {
-                    match state.apply_imported_settings(
-                        &bundle,
-                        include_settings,
-                        modes_strategy,
-                        shortcuts,
-                        path,
-                    ) {
-                        Ok((commands, outcome)) => (commands, Ok(outcome)),
-                        Err(error) => (Vec::new(), Err(error)),
-                    }
-                });
-            if outcome.is_ok() {
-                let speed_changed =
-                    shell.read(|state| state.settings.playback_speed) != speed_before;
-                shell.dispatch_settings_commands(commands, speed_changed);
-            }
+            let outcome = shell.apply_settings_on_main_thread(|state, shortcuts| {
+                match state.import_settings(&bundle, include_settings, modes_strategy, shortcuts) {
+                    Ok((applied, modes)) => (applied, Ok(modes)),
+                    Err(error) => (Applied::default(), Err(error)),
+                }
+            });
             let _ = tx.send(outcome);
         });
         rx.recv()
@@ -1673,6 +1663,33 @@ impl Shell {
         self.change(|state| state.templates = templates);
     }
 
+    /// Deletes one of the user's own templates. If it is the default, the
+    /// general one takes over first, so the notes never use a missing file.
+    pub fn delete_template(&self, number: u64) -> Result<(), String> {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        self.on_main_thread(move |shell| {
+            let _ = tx.send(shell.delete_template_on_main_thread(number));
+        });
+        rx.recv()
+            .map_err(|_| "The main thread is no longer available.".to_owned())?
+    }
+
+    fn delete_template_on_main_thread(&self, number: u64) -> Result<(), String> {
+        let is_default =
+            || self.read(|state| state.settings().notes_template()) == TemplateId::Own(number);
+        if is_default() {
+            self.change_setting_on_main_thread(SettingChange::NotesTemplate {
+                template: TemplateId::default(),
+            });
+            if is_default() {
+                return Err("The template was kept, as the settings could not be saved.".into());
+            }
+        }
+        templates::delete_own(&self.data_dir, number).map_err(|error| error.to_string())?;
+        self.reload_templates();
+        Ok(())
+    }
+
     pub fn write_notes(&self, meeting: MeetingId, language: &LanguageModel, template: TemplateId) {
         let language = language.clone();
         // Keep provider changes and requests in order on the main thread.
@@ -1681,7 +1698,7 @@ impl Shell {
                 if state.writing_notes.contains(&meeting) {
                     return None;
                 }
-                let Some(provider) = state.settings.notes_provider(&language) else {
+                let Some(provider) = state.settings().notes_provider(&language) else {
                     state.problem(
                         "Choose a language model first (or configure Ollama in Providers).".into(),
                     );
@@ -1789,7 +1806,7 @@ impl Shell {
         if self.replaying {
             return Err("Stenna is replaying audio files, so no microphone is open.".into());
         }
-        let devices = self.read(|state| state.settings.devices());
+        let devices = self.read(|state| state.settings().devices());
         let mut test = locked(&self.mic_test);
         if id < test.0 {
             return Err("a newer microphone test has started".into());
@@ -1867,7 +1884,7 @@ impl Shell {
             .ok_or("Nothing has been heard yet.")?;
         // Also clears a meeting's playhead, which the clip replaces.
         self.stop_playback();
-        let output = self.read(|state| state.settings.output.clone());
+        let output = self.read(|state| state.settings().output.clone());
         let mut player = locked(&self.player);
         let request = player.begin();
         player.start(request, || {
@@ -2009,9 +2026,9 @@ impl Shell {
             let speed = if playhead.example.is_some() {
                 1.0
             } else {
-                state.settings.playback_speed()
+                state.settings().playback_speed()
             };
-            Ok::<_, String>((tracks, speed, state.settings.output.clone()))
+            Ok::<_, String>((tracks, speed, state.settings().output.clone()))
         })?;
         if tracks.is_empty() {
             return Err("this meeting has no audio".into());

@@ -19,6 +19,8 @@ You can also cancel a dictation by clicking ✕ on the overlay.
 
 A shortcut must include `Ctrl`, `Alt` or the Windows key. On a Mac, it must include `⌃`, `⌥` or `⌘`.
 
+If another app already uses the keys you choose, Stenna keeps your old shortcut and tells you why.
+
 ## From a script
 
 Each shortcut is also a command. Stenna must already be running for these commands to work.
