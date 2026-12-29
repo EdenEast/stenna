@@ -86,7 +86,7 @@ Temporary Items
 # ---> Stenna
 # Models and audio are large; keep them out of git. The app keeps its own
 # data in a per-user directory, but dev runs of stenna-cli read local files.
-*.onnx
+*.gguf
 *.wav
 *.opus
 # Small test fixtures are the exception.
