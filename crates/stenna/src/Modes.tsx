@@ -1,6 +1,6 @@
 // Dictation modes: the list on the Dictation page, and the editor of one.
 // A mode is saved as it is changed, so there is no Save button.
-import { ChevronDown, ChevronLeft, ChevronRight, Cloud, Download, Lock, Plus, TriangleExclamationPoint, Upload, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Cloud, Download, Lock, Plus, TriangleExclamationPoint, Upload, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { AppPicker, appKey } from "./AppPicker";
@@ -9,7 +9,6 @@ import { Confirm } from "./Confirm";
 import { ModelPair } from "./ModelPair";
 import { accounts, keepsCopyNotice, languageName, readinessText, useHarnesses } from "./providers";
 import { SettingsImportDialog, formatImportSummary, useSettingsTransfer } from "./SettingsTransfer";
-import { useShell } from "./shell";
 import { appName, fileSize, keyLabel, percent, recipientName } from "./text";
 
 type Run = (request: Promise<unknown>) => void;

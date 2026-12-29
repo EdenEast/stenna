@@ -1,7 +1,7 @@
 import { Check, Copy, Play, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api } from "./api";
-import type { Detail, Hit, LanguageModel, MeetingNotes as WrittenNotes, Overview, Speaker, Term } from "./bindings";
+import type { Detail, Hit, LanguageModel, Overview, Speaker, Term } from "./bindings";
 import { ModelPair } from "./ModelPair";
 import { notesReady, notesRecipient, notesRunners } from "./notes";
 import { accounts, isAccount, keepsCopyNotice, runnerName } from "./providers";
