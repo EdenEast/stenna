@@ -360,6 +360,13 @@ try {
     recording: { meeting: 1, recorded: 724000, paused: true, remind: false },
   }));
   await page.locator(".recstrip[data-paused] .status-badge.paused").getByText(/Paused · 0:12:04/).waitFor();
+  await page.evaluate(() => window.ledgerTest.patch({
+    recording: { meeting: 1, recorded: 724000, paused: false, stopping: true, remind: false },
+  }));
+  const controls = page.getByRole("group", { name: "Recording controls" });
+  for (const name of ["Mark moment", "Pause", "Stopping…"]) {
+    assert.equal(await controls.getByRole("button", { name }).isDisabled(), true, name);
+  }
   await page.evaluate(() => window.ledgerTest.patch({ recording: null }));
   await page.getByRole("tab", { name: "Meetings" }).click();
 

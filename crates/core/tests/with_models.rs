@@ -501,7 +501,7 @@ fn the_engine_records_the_pair_end_to_end() {
             Event::Segment(_) => live += 1,
             Event::MeetingReady { meeting } => break meeting,
             Event::MeetingFailed { error, .. } => panic!("processing failed: {error}"),
-            Event::Error(error) => panic!("{error}"),
+            Event::StartFailed(error) | Event::Error(error) => panic!("{error}"),
             _ => {}
         }
     };

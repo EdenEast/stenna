@@ -424,10 +424,10 @@ pub fn dismiss_import(shell: State<'_, Shell>) {
     shell.change(|state| state.import_result = None);
 }
 
-/// Retry from the original audio, replacing any unfinished meeting.
+/// Retry from the original audio, replacing the failed meeting it left.
 #[tauri::command(async)]
 pub fn retry_import(shell: State<'_, Shell>) {
-    for command in shell.change(crate::state::AppState::retry_import) {
+    if let Some(command) = shell.change(crate::state::AppState::retry_import) {
         shell.send(command);
     }
 }

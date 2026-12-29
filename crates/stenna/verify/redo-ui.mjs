@@ -195,8 +195,23 @@ try {
   await listItem.click({ button: "right" });
   assert.equal(await page.getByRole("menu").getByRole("menuitem", { name: "Delete meeting…" }).getAttribute("aria-disabled"), "true");
   await page.keyboard.press("Escape");
+  assert.equal(await page.getByRole("button", { name: "Create summary…" }).count(), 0);
   await patch({ redoing: [] });
   await page.getByText("Transcribing again").first().waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Create summary…" }).waitFor();
+
+  // A summary being written cites the lines, so they can be edited but not replaced.
+  await patch({ writingNotes: [1] });
+  await page.getByText("Writing the summary…").waitFor();
+  assert.equal(await page.getByRole("complementary").getByRole("button", { name: "Transcribe again…" }).isDisabled(), true);
+  const lineItems = await lineMenu("0:00:17");
+  assert.notEqual(await lineItems.getByRole("menuitem", { name: "Edit text" }).getAttribute("aria-disabled"), "true");
+  for (const name of ["Transcribe this line again", "Transcribe from here…", "Detect speakers from here…"]) {
+    assert.equal(await lineItems.getByRole("menuitem", { name }).getAttribute("aria-disabled"), "true", name);
+  }
+  await page.keyboard.press("Escape");
+  await lineItems.waitFor({ state: "detached" });
+  await patch({ writingNotes: [] });
 
   // Right-clicking a meeting in the list offers to delete it, after asking.
   await listItem.click({ button: "right" });

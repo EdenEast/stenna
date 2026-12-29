@@ -98,7 +98,7 @@ export function MeetingNotes({
       {error !== undefined && <p className="notes-error" role="alert">Could not write the summary. {error}</p>}
 
       <Confirm open={asking} setOpen={setAsking} title={notes ? "Rewrite summary" : "Create summary"} action={action}
-        tone="primary" disabled={writing || (!ready && !noServer)}
+        tone="primary" disabled={writing || !canWriteNotes || (!ready && !noServer)}
         confirm={() => {
           // Once this dialog has closed and given focus back.
           if (noServer) requestAnimationFrame(() => openSettings("providers"));
