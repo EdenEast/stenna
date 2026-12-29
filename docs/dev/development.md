@@ -16,8 +16,8 @@ docs/
 ```
 
 - UIs talk to `stenna-core` through one API: `Engine::start`, `Engine::send(Command)`, a channel of `Event`s, and `Engine::store()` for reads.
-- Capture uses `cpal`: the mic, plus system audio through WASAPI loopback on Windows and PipeWire on Linux.
-- Models run on `transcribe.cpp` from single-file GGUF models: Silero VAD, Parakeet, Sortformer for diarization, Cohere Transcribe 2, Moonshine and Whisper. Dictation cleanup runs on `llama.cpp`.
+- Capture uses `cpal`: the mic, plus system audio through WASAPI loopback on Windows, PipeWire on Linux and a Core Audio tap on macOS.
+- Models run on `transcribe.cpp` from single-file GGUF models: Silero VAD, Parakeet, Sortformer for diarization, Cohere Transcribe 2, Moonshine and Whisper. The small language models for dictation run on `llama.cpp`.
 - The app has its own developer notes in [crates/stenna/README.md](../../crates/stenna/README.md).
 
 ## Prerequisites
@@ -27,7 +27,7 @@ docs/
 - On a Mac: Apple silicon, macOS 14.6 or newer, and Xcode's command line tools (`xcode-select --install`).
 - CMake, to build libopus, transcribe.cpp, and (with the `cleanup` feature) llama.cpp. Installing [Ninja](https://ninja-build.org/) and setting `CMAKE_GENERATOR=Ninja` speeds up C/C++ builds on both Linux and Windows; [sccache](https://github.com/mozilla/sccache) is picked up automatically by `.cargo/cmake-cache.cmake` (with MSVC `/Z7` embedded debug info on Windows — note that Windows CMake caching requires `CMAKE_GENERATOR=Ninja`, since MSBuild ignores compiler launchers). If you build across multiple git worktrees, add their parent folder to `basedirs` in your `sccache` config (or `SCCACHE_BASEDIRS`) so `opusic-sys` — and Rust crates when `RUSTC_WRAPPER=sccache` is set — share cache hits across worktree paths. On Windows, keep the checkout's path under about 95 characters when using MSBuild: llama.cpp's build files nest deep enough to pass the 260-character path limit beyond that (or set `CARGO_TARGET_DIR` to a short folder).
 - On Linux: pkg-config, PipeWire, ALSA and OpenSSL, plus clang for PipeWire's bindings. The Tauri app also needs WebKitGTK 4.1, GTK 3, gtk-layer-shell, libsoup 3 and libayatana-appindicator.
-- For the app: Node.js 22.12+ and [just](https://just.systems).
+- For the app: Node.js 22.12 or newer and [just](https://just.systems).
 
 On Linux with Nix, the flake's shell has all of these, with the Rust version from `rust-toolchain.toml`:
 
@@ -47,7 +47,19 @@ just build-debug-fast       # the app (debug, without llama.cpp)
 just run-debug-fast
 just installer              # the Windows installer
 just appimage               # the Linux AppImage
+just macos-check            # compile the macOS code from Linux, with Clippy
+just cleanup                # delete the build folders
 ```
+
+These run a debug build at the setup guide, to work on it:
+
+```sh
+just welcome                # your data folder, saving your choices
+just welcome-preview        # your data folder, saving nothing
+just welcome-clean          # a new, empty data folder
+```
+
+`just --list` shows every recipe. macOS has its own steps in [the app's README](../../crates/stenna/README.md#run-on-macos).
 
 ## Nix
 
@@ -102,8 +114,6 @@ cargo run --release -p stenna-cli -- --speech parakeet-v2 transcribe call.wav
 Dictation cleanup needs the `cleanup` feature:
 
 ```sh
-cargo run --release -p stenna-cli -- models download cohere-v2-nano
-cargo run --release -p stenna-cli -- --speech cohere-v2-nano transcribe call.wav
 cargo run --release -p stenna-cli -- models download s1-mini
 cargo run --release -p stenna-cli --features cleanup -- cleanup "um so I need milk eggs and uh bread"
 ```
@@ -130,6 +140,8 @@ stenna-cli tag 3 Acme                       # untag 3 Acme removes it
 stenna-cli tags
 stenna-cli notes 3 claude --prompt FILE     # write notes; try a prompt without saving it
 stenna-cli rewrite claude "make it shorter" # rewrite stdin, as command mode does
+stenna-cli write claude "um so I need milk"   # tidy a dictation with a provider
+stenna-cli harnesses                        # are claude, codex and gemini ready, and their models
 stenna-cli retranscribe 3 [FROM TO]         # transcribe again, all or between two times
 stenna-cli detect-speakers 3 [FROM TO]      # find speakers again
 stenna-cli devices                          # list audio devices
@@ -162,7 +174,20 @@ cargo test --workspace
 
 After changing the Nix files, run `nix flake check`, and `nix build` to see that the package still builds.
 
-CI runs these, [the app's checks](../../crates/stenna/README.md#checks) except `verify.mjs`, and the Obsidian script test on every pull request, on Linux. It also runs the app's clippy on Windows, which is reported but not required. Each job runs only when its files change. The core and app jobs on Linux build in the Nix shell, so CI uses the same toolchain and libraries as `nix develop`. A change to the Nix files also runs `nix flake check`. See [ci.yml](../../.github/workflows/ci.yml).
+For the Obsidian script, run `just test-obsidian-js`. For the page, run `npm run build` in `crates/stenna`, then its UI tests:
+
+```sh
+npm run test:import
+npm run test:speakers
+npm run test:redo
+npm run test:ledger
+npm run test:people
+npm run test:modes
+npm run test:shell
+npm run test:themes
+```
+
+CI runs all of these and the app's Rust checks on every pull request, on Linux. It also runs the app's clippy on Windows, which is reported but not required. Each job runs only when its files change. The core and app jobs on Linux build in the Nix shell, so CI uses the same toolchain and libraries as `nix develop`. A change to the Nix files also runs `nix flake check`. See [ci.yml](../../.github/workflows/ci.yml).
 
 Tests that need real models, test audio or audio devices are ignored by default:
 
@@ -174,13 +199,21 @@ STENNA_TEST_PAIR="$HOME/stenna-test-data/pair" \
 STENNA_TEST_CALLS="$HOME/stenna-test-data" \
 cargo test --release -p stenna-core --test with_models -- --ignored --test-threads 1
 
-# A microphone:
+# A microphone, and PipeWire on Linux:
 cargo test -p stenna-core --test devices -- --ignored
+
+# Ollama, running with a model:
+cargo test -p stenna-core --test with_ollama -- --ignored
+
+# Obsidian, running with a scratch vault open. It writes a note into the vault:
+STENNA_OBSIDIAN_CLI=obsidian \
+STENNA_OBSIDIAN_VAULT_DIR="$HOME/scratch-vault" \
+cargo test -p stenna-core --test engine a_meeting_goes_into_a_real_obsidian -- --ignored
 ```
 
 The test audio is not in this repository. `STENNA_TEST_PAIR` is a folder with a synthetic two-track call: `mic.wav`, `system.wav` and `turns.csv` (who spoke when). `STENNA_TEST_CALLS` holds `call-15m.wav` and `call-60m.wav` with their `.turns.csv` speaker turns. The header of `crates/core/tests/with_models.rs` lists every file the tests read.
 
-The app has its own Rust, page and end-to-end checks. See [its checks](../../crates/stenna/README.md#checks).
+The app's Rust checks are in [its README](../../crates/stenna/README.md#checks). Its end-to-end script, `verify/verify.mjs`, is out of date with the current window and settings ([issue #55](https://github.com/EdenEast/stenna/issues/55)).
 
 ## User guide website
 
@@ -211,7 +244,7 @@ The [Release workflow](../../.github/workflows/release.yml) builds the Windows i
    git push origin v0.2.0
    ```
 
-4. Wait for the workflow, about 30 to 45 minutes. It fails at once if a file's version does not match the tag.
+4. Wait for the workflow, about 15 to 25 minutes. It fails at once if a file's version does not match the tag.
 5. Open the draft on the Releases page, edit the generated notes, and publish it. Publish it as a normal release, not a pre-release: the updater and the app's **Download page** button use `releases/latest`, which skips pre-releases and drafts. Installed copies see the new version within a day, once it is published.
 
 Each file has a build provenance attestation, so anyone can check that it came from this workflow:
@@ -256,7 +289,7 @@ just android-install-release       # adb install the release-signed APK
 - The debug APK installs as a separate app, "Stenna Debug" (`app.stenna.debug`), next to the release app. It keeps its own meetings, settings and models.
 - It is signed with the shared debug keystore when `~/.config/stenna/android-debug-keystore.properties` exists, or `STENNA_DEBUG_KEYSTORE_PROPERTIES` points to one. Debug builds from any machine can then update each other. Without it, Gradle's per-machine debug key signs it.
 - On first launch the app asks for the microphone and notifications, then offers to download the models (about 850 MB).
-- Import, **Save as…**, the export folder, the calendar, dictation, Obsidian, your own themes, and the Claude, Codex and Gemini providers are desktop only for now.
+- Import, **Save as…**, the export folder, a connected calendar, dictation, Obsidian, your own themes, updates, and the Claude, Codex and Gemini providers are desktop only for now. A meeting is shared through Android's share sheet instead of saved.
 
 `stenna-cli` also runs on a device or emulator over `adb`:
 
