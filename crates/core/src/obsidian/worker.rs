@@ -68,8 +68,6 @@ enum Mode {
 /// How often waiting blocks are retried. A probe takes about 10 ms when
 /// Obsidian is closed.
 const RETRY_EVERY: Duration = Duration::from_secs(30);
-/// How long to wait with nothing waiting: any request wakes the thread.
-const IDLE: Duration = Duration::from_secs(3600);
 /// How long a loud action waits for Obsidian to start. The spike's first
 /// answer came about 1.1 s after launch.
 const LAUNCH_WAIT: Duration = Duration::from_secs(20);
@@ -110,14 +108,14 @@ pub(crate) fn run_obsidian(
     };
     worker.catch_up();
     loop {
-        let wait = if worker.setup.is_some()
-            && worker.store.waiting_meetings().is_ok_and(|w| !w.is_empty())
-        {
-            RETRY_EVERY
+        let waiting =
+            worker.setup.is_some() && worker.store.waiting_meetings().is_ok_and(|w| !w.is_empty());
+        let received = if waiting {
+            queue.recv_timeout(RETRY_EVERY)
         } else {
-            IDLE
+            queue.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
-        match queue.recv_timeout(wait) {
+        match received {
             Ok(_) | Err(RecvTimeoutError::Timeout) if cancel.load(Ordering::Relaxed) => break,
             Ok(request) => worker.handle(request),
             Err(RecvTimeoutError::Timeout) => worker.retry_waiting(),

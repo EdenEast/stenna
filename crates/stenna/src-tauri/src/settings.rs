@@ -10,10 +10,12 @@ use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+#[cfg(any(windows, target_os = "macos"))]
 use std::str::FromStr;
 use std::time::Duration;
 
-use global_hotkey::hotkey::HotKey;
+#[cfg(any(windows, target_os = "macos"))]
+pub use global_hotkey::hotkey::HotKey;
 use stenna_core::calendar::{CalendarSource, url_host};
 use stenna_core::capture::cpal::CpalSource;
 use stenna_core::models::SpeechModel;
@@ -23,7 +25,7 @@ use stenna_core::obsidian::{NamePattern, ObsidianSetup, VaultFolder, VaultName};
 use serde::{Deserialize, Serialize};
 use stenna_core::NotesSetup;
 
-use crate::modes::{LanguageModel, Modes, OldCleanup, Runner};
+use crate::modes::{LanguageModel, Modes, Runner};
 
 /// The recording shortcut until the user picks another.
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+R";
@@ -145,14 +147,6 @@ impl<T> PerShortcut<T> {
             Shortcut::ChangeMode => &mut self.change_mode,
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ThemeMode {
-    Light,
-    #[default]
-    Dark,
 }
 
 /// Where Stenna reads calendar events from to name untitled meetings (#33).
@@ -343,25 +337,6 @@ impl CalendarLinks {
     }
 }
 
-/// Who wrote meeting notes, or rewrote text in command mode, in settings
-/// files from before both took a [`LanguageModel`]. Read only to move it
-/// over.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum NotesChoice {
-    #[default]
-    Off,
-    /// Ollama at the configured address.
-    Ollama,
-    /// The user's `claude` command. The transcript leaves the device.
-    Claude,
-    /// The user's `codex` command. The transcript leaves the device.
-    Codex,
-    /// The user's `agy` command. The transcript leaves the device, and `agy`
-    /// keeps a copy of it on the computer.
-    Gemini,
-}
-
 /// The keys that paste dictated text. A Mac has one set, ⌘V, so there all but
 /// [`Self::CopyOnly`] mean that.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -430,8 +405,6 @@ pub struct Settings {
     pub command_hotkey: String,
     /// The shortcut that changes the mode of a dictation.
     pub change_mode_hotkey: String,
-    /// Legacy theme preference, preserved when saving existing settings.
-    pub theme: ThemeMode,
     /// Where each meeting is saved as Markdown once it is ready, such as an
     /// Obsidian vault. `None` saves nothing.
     pub export_folder: Option<PathBuf>,
@@ -441,9 +414,6 @@ pub struct Settings {
     pub calendar_file: Option<PathBuf>,
     /// Meeting notes in an Obsidian vault.
     pub obsidian: ObsidianSettings,
-    /// Legacy field kept for loading older settings files; migrated into `notes_model`.
-    #[serde(default, skip_serializing)]
-    pub notes: NotesChoice,
     /// The language model that writes meeting notes (#31). `None` writes
     /// none. Only Ollama, Claude, Codex and Gemini write notes.
     #[serde(default)]
@@ -457,20 +427,6 @@ pub struct Settings {
     /// Where Ollama listens. Defaults to localhost on desktop; `None` on
     /// mobile until the user sets one.
     pub ollama_url: Option<String>,
-    /// Legacy fields kept for loading older settings files: the models
-    /// that wrote notes for each provider. Migrated into `notes_model`, and
-    /// `command_model` from `command_provider`.
-    #[serde(default, skip_serializing)]
-    pub ollama_model: Option<String>,
-    #[serde(default, skip_serializing)]
-    pub claude_model: Option<String>,
-    #[serde(default, skip_serializing)]
-    pub codex_model: Option<String>,
-    #[serde(default, skip_serializing)]
-    pub gemini_model: Option<String>,
-    /// Legacy field kept for loading older settings files; migrated into `command_model`.
-    #[serde(default, skip_serializing)]
-    pub command_provider: NotesChoice,
     /// Language model or provider that rewrites selected text in command mode (#82).
     /// `None` turns command mode off.
     #[serde(default)]
@@ -544,21 +500,14 @@ impl Default for Settings {
             paste_last_hotkey: DEFAULT_PASTE_LAST_HOTKEY.to_owned(),
             command_hotkey: DEFAULT_COMMAND_HOTKEY.to_owned(),
             change_mode_hotkey: DEFAULT_CHANGE_MODE_HOTKEY.to_owned(),
-            theme: ThemeMode::default(),
             export_folder: None,
             calendar: CalendarChoice::Off,
             calendar_file: None,
             obsidian: ObsidianSettings::default(),
-            notes: NotesChoice::Off,
             notes_model: None,
             auto_notes: false,
             notes_template: TemplateId::default().to_string(),
             ollama_url: default_ollama_url(MOBILE),
-            ollama_model: None,
-            claude_model: None,
-            codex_model: None,
-            gemini_model: None,
-            command_provider: NotesChoice::Off,
             command_model: None,
             playback_speed: 100,
             chimes: false,
@@ -795,54 +744,11 @@ impl Settings {
     }
 
     fn parse(text: &str) -> serde_json::Result<Self> {
-        let value: serde_json::Value = serde_json::from_str(text)?;
-        Self::parse_value(value)
+        serde_json::from_str(text)
     }
 
     pub(crate) fn parse_value(value: serde_json::Value) -> serde_json::Result<Self> {
-        let old = value.get("modes").is_none().then(|| value.clone());
-        let mut settings: Self = serde_json::from_value(value)?;
-        if let Some(old) = old {
-            settings.modes = serde_json::from_value::<OldCleanup>(old)?.into();
-        }
-        if settings.command_model.is_none() {
-            settings.command_model = settings.legacy_language(settings.command_provider);
-        }
-        settings.command_provider = NotesChoice::Off;
-        if settings.notes_model.is_none() {
-            settings.notes_model = settings.legacy_language(settings.notes);
-        }
-        settings.notes = NotesChoice::Off;
-        (
-            settings.ollama_model,
-            settings.claude_model,
-            settings.codex_model,
-            settings.gemini_model,
-        ) = (None, None, None, None);
-        Ok(settings)
-    }
-
-    /// The language model an old provider choice meant, with the model the
-    /// settings named for that provider.
-    fn legacy_language(&self, choice: NotesChoice) -> Option<LanguageModel> {
-        let (runs_on, model) = match choice {
-            NotesChoice::Off => return None,
-            NotesChoice::Ollama => (Runner::Ollama, self.ollama_model.clone()?),
-            NotesChoice::Claude => (
-                Runner::Claude,
-                self.claude_model.clone().unwrap_or_default(),
-            ),
-            NotesChoice::Codex => (Runner::Codex, self.codex_model.clone().unwrap_or_default()),
-            NotesChoice::Gemini => (
-                Runner::Gemini,
-                self.gemini_model.clone().unwrap_or_default(),
-            ),
-        };
-        Some(LanguageModel {
-            runs_on,
-            model,
-            thinking: None,
-        })
+        serde_json::from_value(value)
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
@@ -931,18 +837,108 @@ pub fn calendar_links_path(data_root: &Path) -> PathBuf {
     data_root.join("calendar-links.json")
 }
 
+/// Parsed global shortcut on platforms that do not link `global-hotkey`
+/// (Wayland Linux uses the XDG portal; Android has no global shortcuts).
+#[cfg(not(any(windows, target_os = "macos")))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HotKey {
+    mods: u8,
+    key: u16,
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+impl HotKey {
+    const CTRL: u8 = 1;
+    const ALT: u8 = 2;
+    const SHIFT: u8 = 4;
+    const SUPER: u8 = 8;
+
+    fn parse_key(part: &str) -> Option<u16> {
+        let upper = part.to_ascii_uppercase();
+        if let [b] = upper.as_bytes()
+            && (b.is_ascii_uppercase() || b.is_ascii_digit())
+        {
+            return Some(u16::from(*b));
+        }
+        if let Some(num) = upper.strip_prefix('F')
+            && let Ok(n) = num.parse::<u16>()
+            && (1..=24).contains(&n)
+        {
+            return Some(0x100 + n);
+        }
+        Some(match upper.as_str() {
+            "SPACE" => 0x200,
+            "ESCAPE" | "ESC" => 0x201,
+            "ENTER" | "RETURN" => 0x202,
+            "TAB" => 0x203,
+            "BACKSPACE" => 0x204,
+            "DELETE" | "DEL" => 0x205,
+            "INSERT" | "INS" => 0x206,
+            "HOME" => 0x207,
+            "END" => 0x208,
+            "PAGEUP" => 0x209,
+            "PAGEDOWN" => 0x20A,
+            "UP" | "ARROWUP" => 0x20B,
+            "DOWN" | "ARROWDOWN" => 0x20C,
+            "LEFT" | "ARROWLEFT" => 0x20D,
+            "RIGHT" | "ARROWRIGHT" => 0x20E,
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+impl std::fmt::Display for HotKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "HotKey({:#x}, {:#x})", self.mods, self.key)
+    }
+}
+
 /// Parses a shortcut such as "Ctrl+Alt+R" for registration.
+#[cfg(any(windows, target_os = "macos"))]
 pub fn parse_hotkey(text: &str) -> Result<HotKey, String> {
     HotKey::from_str(text).map_err(|error| error.to_string())
+}
+
+/// Parses a shortcut such as "Ctrl+Alt+R" without linking `global-hotkey`.
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn parse_hotkey(text: &str) -> Result<HotKey, String> {
+    let mut mods = 0u8;
+    let mut key = None;
+    for part in text.split('+').map(str::trim) {
+        if part.is_empty() {
+            return Err(format!("invalid shortcut: {text}"));
+        }
+        match part.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => mods |= HotKey::CTRL,
+            "alt" | "option" => mods |= HotKey::ALT,
+            "shift" => mods |= HotKey::SHIFT,
+            "super" | "meta" | "cmd" | "command" | "win" => mods |= HotKey::SUPER,
+            _ => {
+                if key.is_some() {
+                    return Err(format!("invalid shortcut: {text}"));
+                }
+                key = Some(HotKey::parse_key(part).ok_or_else(|| format!("unknown key: {part}"))?);
+            }
+        }
+    }
+    let key = key.ok_or_else(|| format!("missing key in shortcut: {text}"))?;
+    Ok(HotKey { mods, key })
 }
 
 /// Validates that `text` is a usable global shortcut (includes Ctrl, Alt, or
 /// Super so a bare key or Shift+key cannot steal normal typing, per D17).
 pub fn validate_shortcut(text: &str) -> Result<HotKey, String> {
-    use global_hotkey::hotkey::Modifiers;
     let key = parse_hotkey(text)?;
-    let required = Modifiers::CONTROL | Modifiers::ALT | Modifiers::META;
-    if !key.mods.intersects(required) {
+    #[cfg(any(windows, target_os = "macos"))]
+    let has_required = {
+        use global_hotkey::hotkey::Modifiers;
+        key.mods
+            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META)
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let has_required = (key.mods & (HotKey::CTRL | HotKey::ALT | HotKey::SUPER)) != 0;
+    if !has_required {
         return Err("shortcut must include Ctrl, Alt or the Windows key".into());
     }
     Ok(key)
@@ -1006,8 +1002,7 @@ pub fn shortcut(held: Held, key: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use stenna_core::cleanup::{Style, Styling, Task};
-    use stenna_core::dictation::{Recipe, Writer, Writing};
+    use stenna_core::dictation::Writer;
     use stenna_core::models::CleanupModel;
     use stenna_core::notes::Thinking;
 
@@ -1035,45 +1030,6 @@ mod tests {
         assert_eq!(settings.speech_model, "whisper-9");
         let chosen: Settings = serde_json::from_str(r#"{"speech_model": "parakeet-v2"}"#).unwrap();
         assert_eq!(chosen.speech_model(), SpeechModel::ParakeetV2);
-    }
-
-    #[test]
-    fn a_file_from_before_modes_dictates_as_it_did() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = path(dir.path());
-        let load = |text: &str| {
-            fs::write(&file, text).unwrap();
-            let (settings, problem) = Settings::load(&file);
-            assert_eq!(problem, None);
-            settings
-        };
-        let recipe = |settings: &Settings| settings.recipe(settings.modes.of_app(None));
-        let settings = load(
-            r#"{"cleanup": true, "cleanup_model": "qwen2b", "cleanup_style": {"styling": "casual"}}"#,
-        );
-        let style = Style {
-            styling: Styling::Casual,
-            ..Style::default()
-        };
-        assert_eq!(
-            recipe(&settings),
-            Recipe {
-                speech: SpeechModel::default(),
-                writing: Some(Writing {
-                    task: Task::Tidy(style),
-                    writer: Writer::Device(CleanupModel::Qwen2b),
-                }),
-            }
-        );
-        settings.save(&file).unwrap();
-        assert_eq!(Settings::load(&file).0, settings, "read once");
-
-        // Off, the words stay as heard, and the style waits.
-        let off = load(r#"{"cleanup": false, "cleanup_style": {"styling": "casual"}}"#);
-        assert_eq!(recipe(&off), Recipe::exact(SpeechModel::default()));
-        assert_eq!(off.modes.everyday.style, style);
-        let unknown = load(r#"{"cleanup": true, "cleanup_style": {"styling": "pirate"}}"#);
-        assert_eq!(unknown.modes.everyday.style, Style::default());
     }
 
     #[test]
@@ -1176,7 +1132,6 @@ mod tests {
     }
 
     #[test]
-    #[expect(clippy::too_many_lines, reason = "it sets every setting")]
     fn settings_round_trip_through_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let file = path(&dir.path().join("new folder"));
@@ -1190,7 +1145,6 @@ mod tests {
             paste_last_hotkey: "Ctrl+Super+L".to_owned(),
             command_hotkey: "Ctrl+Super+E".to_owned(),
             change_mode_hotkey: "Ctrl+Super+S".to_owned(),
-            theme: ThemeMode::Light,
             export_folder: Some(PathBuf::from("Notes/Meetings")),
             calendar: CalendarChoice::File,
             calendar_file: Some(PathBuf::from("work.ics")),
@@ -1203,7 +1157,6 @@ mod tests {
                 create_on_record: true,
                 include_transcript: false,
             },
-            notes: NotesChoice::Off,
             notes_model: Some(LanguageModel {
                 runs_on: Runner::Gemini,
                 model: "gemini-helium-low".to_owned(),
@@ -1212,11 +1165,6 @@ mod tests {
             auto_notes: true,
             notes_template: "standup".to_owned(),
             ollama_url: Some("http://127.0.0.1:9999".to_owned()),
-            ollama_model: None,
-            claude_model: None,
-            codex_model: None,
-            gemini_model: None,
-            command_provider: NotesChoice::Off,
             command_model: Some(LanguageModel {
                 runs_on: Runner::Claude,
                 model: "claude-sonnet-5-5".into(),
@@ -1279,12 +1227,6 @@ mod tests {
                 system: Some("Speakers".to_owned()),
             }
         );
-        let dark = Settings {
-            theme: ThemeMode::Dark,
-            ..settings
-        };
-        dark.save(&file).unwrap();
-        assert_eq!(Settings::load(&file), (dark, None));
     }
 
     #[test]
@@ -1309,7 +1251,6 @@ mod tests {
         assert_eq!(settings.hotkey, DEFAULT_HOTKEY);
         // A file from before pausing existed gets the default pause keys.
         assert_eq!(settings.hotkey(Shortcut::Pause), DEFAULT_PAUSE_HOTKEY);
-        assert_eq!(settings.theme, ThemeMode::Dark);
         assert_eq!(settings.export_folder, None);
         // A file from before sounds existed stays quiet but reminds.
         assert!(!settings.chimes);
@@ -1333,64 +1274,13 @@ mod tests {
         fs::write(&file, r#"{ "unload_speech_model": null }"#).unwrap();
         assert_eq!(Settings::load(&file).0.keep_speech_model(), None);
 
-        // Notes configured by another app build are honoured with default template.
-        let json = r#"{ "notes": "ollama", "auto_notes": true, "ollama_model": "qwen3.5:2b" }"#;
+        // Notes configured with notes_model are honoured with default template.
+        let json = r#"{ "notes_model": { "runsOn": "ollama", "model": "qwen3.5:2b" }, "auto_notes": true }"#;
         fs::write(&file, json).unwrap();
         let setup = Settings::load(&file).0.notes_setup();
         assert!(setup.automatic);
         assert_eq!(setup.template, TemplateId::default());
         assert!(setup.provider.unwrap().stays_on_device());
-    }
-
-    #[test]
-    fn an_old_notes_provider_becomes_the_meetings_language_model() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = path(dir.path());
-        let language = |json: &str| {
-            fs::write(&file, json).unwrap();
-            let (settings, problem) = Settings::load(&file);
-            assert_eq!(problem, None);
-            settings.notes_model
-        };
-        let model = |runs_on, model: &str| {
-            Some(LanguageModel {
-                runs_on,
-                model: model.to_owned(),
-                thinking: None,
-            })
-        };
-        assert_eq!(
-            language(r#"{ "notes": "ollama", "ollama_model": "qwen3.5:2b" }"#),
-            model(Runner::Ollama, "qwen3.5:2b")
-        );
-        assert_eq!(
-            language(r#"{ "notes": "claude", "claude_model": "claude-sonnet-5-5" }"#),
-            model(Runner::Claude, "claude-sonnet-5-5")
-        );
-        assert_eq!(
-            language(r#"{ "notes": "gemini", "gemini_model": "gemini-helium-low" }"#),
-            model(Runner::Gemini, "gemini-helium-low")
-        );
-        // No model named: the command picks its own.
-        assert_eq!(
-            language(r#"{ "notes": "codex" }"#),
-            model(Runner::Codex, "")
-        );
-        // Ollama without a model wrote nothing, and still writes nothing.
-        assert_eq!(language(r#"{ "notes": "ollama" }"#), None);
-        assert_eq!(
-            language(r#"{ "notes": "off", "ollama_model": "qwen3.5:2b" }"#),
-            None
-        );
-
-        // Saved again, only the new field is written.
-        language(r#"{ "notes": "claude", "claude_model": "claude-sonnet-5-5" }"#);
-        let (settings, _) = Settings::load(&file);
-        settings.save(&file).unwrap();
-        let text = fs::read_to_string(&file).unwrap();
-        assert!(text.contains("notes_model"), "{text}");
-        assert!(!text.contains("claude_model"), "{text}");
-        assert_eq!(Settings::load(&file).0, settings);
     }
 
     #[test]

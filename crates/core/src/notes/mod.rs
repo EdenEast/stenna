@@ -74,8 +74,6 @@ pub struct Notes {
     /// templates, or written with a prompt that is not one.
     pub template: Option<TemplateId>,
     pub written_at: SystemTime,
-    /// The user changed them since they were written.
-    pub edited: bool,
     /// In the template's section order, then as written.
     pub items: Vec<Note>,
 }

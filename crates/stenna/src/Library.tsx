@@ -3,11 +3,10 @@ import { Listbox, ListboxGroup, ListboxGroupLabel, ListboxItem } from "@ui-sdk/r
 import {
   Menu, MenuCheckboxItem, MenuContent, MenuContextTrigger, MenuItem, MenuItemIndicator, MenuSeparator,
 } from "@ui-sdk/react/menu";
-import { ArrowDownRight, Check, Download, FileText, Hash, Pause, Plus, Search, Sparkles, X } from "lucide-react";
+import { Check, Download, FileText, Hash, Pause, Plus, Search, X } from "lucide-react";
 import { useState, type RefObject } from "react";
 import { api } from "./api";
 import { Confirm } from "./Confirm";
-import { libraryLabel, openBestMatch, searchLabel } from "./agent";
 import type { Hit, MeetingItem, Overview } from "./bindings";
 import { isImportRunning } from "./Import";
 import { LiveTimer } from "./Recording";
@@ -30,8 +29,6 @@ type Props = {
   toName: boolean;
   clearToName: () => void;
   results: readonly Result[];
-  /** The query `results` are for. It trails `query` while a search runs. */
-  resultsFor: string;
   open: (meeting: number) => void;
   openLive: () => void;
   /** Closes the meeting, to prepare the next one. */
@@ -46,7 +43,7 @@ const bucketOrder: readonly DateBucket[] = ["Today", "Yesterday", "Previous 7 da
 const searchKeys = isMac ? "⌘ K" : "Ctrl K";
 
 export function Library({
-  overview, query, setQuery, searchRef, tag, setTag, toName, clearToName, results, resultsFor,
+  overview, query, setQuery, searchRef, tag, setTag, toName, clearToName, results,
   open, openLive, prepare, importFile, run,
 }: Props) {
   const live = overview.recording?.meeting;
@@ -93,7 +90,7 @@ export function Library({
       <div className="search-row">
         <InputGroup className="search">
           <Search size={15} aria-hidden="true" />
-          <Input ref={searchRef} aria-label={searchLabel} placeholder="Search meetings" value={query} onValueChange={setQuery}
+          <Input ref={searchRef} aria-label="Search meetings" placeholder="Search meetings" value={query} onValueChange={setQuery}
             title={`Search (${searchKeys}): words, "exact phrases", tag:name, speaker:name, from:2026-03 and to:2026-03-31`} />
           {query && <InputClear aria-label="Clear search" className="clear"><X size={14} /></InputClear>}
         </InputGroup>
@@ -157,7 +154,7 @@ export function Library({
             if (value === "new-tag") setNaming(menuFor);
             if (value === "delete") setDeleting(menuMeeting);
           }}>
-        <Listbox className="meeting-list" aria-label={libraryLabel} data-results-for={resultsFor}
+        <Listbox className="meeting-list" aria-label="Meeting library"
           value={chosen === null ? null : String(chosen)}
           onValueChange={(value) => { if (value) open(Number(value)); }} activation="manual">
           {trimmed
@@ -210,8 +207,6 @@ export function Library({
                 : `No meetings yet. Start a recording${overview.settings.mobile ? "" : " or import an audio file"}.`}
           </p>
         )}
-
-        {trimmed && <BestMatch query={trimmed} />}
       </div>
       <DrawerFoot />
     </aside>
@@ -250,34 +245,5 @@ function MeetingRow({ entry: { meeting, hits, notes }, overview, searching, sele
         {snippet !== undefined && <div className="snippet"><Snippet text={snippet} /></div>}
       </MenuContextTrigger>
     </ListboxItem>
-  );
-}
-
-/** Opens the first result through UI SDK's bridge. */
-function BestMatch({ query }: { query: string }) {
-  const [outcome, setOutcome] = useState<{ query: string; text: string }>();
-  const [busy, setBusy] = useState(false);
-
-  async function run() {
-    setBusy(true);
-    try {
-      setOutcome({ query, text: `Opened ${await openBestMatch(query)}.` });
-    } catch (error) {
-      setOutcome({ query, text: error instanceof Error ? error.message : String(error) });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="agent-card">
-      <div className="agent-heading"><Sparkles size={14} aria-hidden="true" /> Find by quote</div>
-      <p aria-live="polite">
-        {outcome?.query === query ? outcome.text : "Jump straight to the strongest match on this device."}
-      </p>
-      <button type="button" className="demo-button" onClick={run} disabled={busy || !query}>
-        {busy ? "Opening…" : "Open best match"} <ArrowDownRight size={14} aria-hidden="true" />
-      </button>
-    </div>
   );
 }

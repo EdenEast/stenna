@@ -1,7 +1,7 @@
 import { Check, Copy, Play, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api } from "./api";
-import type { Detail, Hit, LanguageModel, MeetingNotes as WrittenNotes, Overview, Speaker, Term } from "./bindings";
+import type { Detail, Hit, LanguageModel, Overview, Speaker, Term } from "./bindings";
 import { ModelPair } from "./ModelPair";
 import { notesReady, notesRecipient, notesRunners } from "./notes";
 import { accounts, isAccount, keepsCopyNotice, runnerName } from "./providers";
@@ -91,7 +91,6 @@ export function MeetingNotes({
           <span className="notes-src">
             Written by {notes.author}
             {writtenWith !== undefined && ` · ${writtenWith.name}`}
-            {notes.edited ? " · edited" : ""}
           </span>
           <CopyRecap meeting={meeting.id} run={run} />
         </div>
@@ -106,7 +105,7 @@ export function MeetingNotes({
           else if (ready) run(api.writeNotes(meeting.id, language, template));
         }}>
         {notes && (
-          <p>Current summary · {notes.author}{writtenWith !== undefined && ` · ${writtenWith.name}`}{notes.edited && " · edited"}</p>
+          <p>Current summary · {notes.author}{writtenWith !== undefined && ` · ${writtenWith.name}`}</p>
         )}
         <ModelPair models={overview.models} run={run}
           language={{
@@ -121,7 +120,7 @@ export function MeetingNotes({
         </label>
         {notes && !noServer && (
           <p className="notes-replace">
-            Replaces the whole summary{notes.edited && ", with your edits"}. This can’t be undone. My notes stay as they are.
+            Replaces the whole summary. This can’t be undone. My notes stay as they are.
           </p>
         )}
         {language === null ? (

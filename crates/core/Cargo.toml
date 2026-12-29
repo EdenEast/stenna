@@ -11,7 +11,6 @@ chrono = { version = "=0.4.46", default-features = false, features = ["clock"] }
 chrono-tz = "=0.10.4"
 cpal = "=0.18.2"
 dirs = "=7.0.0"
-hound = "=3.5.1"
 # Reads `.ics` calendars (with time zones and RRULE recurrence) to title meetings (#33).
 icalendar = { version = "=0.17.17", features = ["recurrence"] }
 log = "=0.4.35"
@@ -55,7 +54,7 @@ transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["dy
 transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["shared"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 # PipeWire captures system audio by opening an input stream on an output
 # (sink), like WASAPI loopback. cpal falls back to ALSA, which cannot.
@@ -72,6 +71,7 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false, features
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSObject", "NSString", "NSUUID", "NSValue"] }
 
 [dev-dependencies]
+hound = "=3.5.1"
 tempfile = "=3.27.0"
 
 [lints]

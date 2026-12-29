@@ -623,7 +623,6 @@ export function App() {
               toName={toName}
               clearToName={() => setToName(false)}
               results={results}
-              resultsFor={found.query}
               open={open}
               openLive={openLive}
               prepare={closeMeeting}

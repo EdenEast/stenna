@@ -1,5 +1,3 @@
-// First, so the agent bridge exists before any component does.
-import "./agent";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";

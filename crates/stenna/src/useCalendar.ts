@@ -99,9 +99,11 @@ export function useCalendar({
   const linksSeq = calSettings?.linksSeq ?? 0;
 
   useEffect(() => {
+    if (!configured) return;
+    setNowMs(Date.now());
     const timer = setInterval(() => setNowMs(Date.now()), 30_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [configured]);
 
   useEffect(() => {
     if (!configured) return;

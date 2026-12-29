@@ -172,31 +172,6 @@ impl Default for Modes {
     }
 }
 
-/// How dictations were written before there were modes. Read once, to make
-/// Everyday do the same.
-#[derive(Default, Deserialize)]
-#[serde(default)]
-pub struct OldCleanup {
-    cleanup: bool,
-    cleanup_model: Option<String>,
-    #[serde(deserialize_with = "or_default")]
-    cleanup_style: Style,
-}
-
-impl From<OldCleanup> for Modes {
-    fn from(old: OldCleanup) -> Self {
-        let mut modes = Self::default();
-        if old.cleanup {
-            modes.everyday.way = Way::Tidy;
-        }
-        modes.everyday.style = old.cleanup_style;
-        if let Some(model) = old.cleanup_model {
-            modes.everyday.language.model = model;
-        }
-        modes
-    }
-}
-
 impl Modes {
     /// Every mode, Everyday first.
     pub fn all(&self) -> impl Iterator<Item = &DictationMode> {

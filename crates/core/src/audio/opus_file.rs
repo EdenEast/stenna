@@ -120,11 +120,6 @@ impl OpusWriter {
         })
     }
 
-    /// Frames written so far, per channel.
-    pub fn frames(&self) -> u64 {
-        self.frames
-    }
-
     /// Appends interleaved samples at 48 kHz.
     pub fn write(&mut self, interleaved: &[f32]) -> io::Result<()> {
         self.push(interleaved)?;
@@ -475,16 +470,6 @@ impl Reader {
         }
         None
     }
-}
-
-/// A track's channel count, from its header.
-pub fn channels(path: &Path) -> io::Result<u16> {
-    let mut reader = PacketReader::new(BufReader::new(File::open(path)?));
-    let head = reader
-        .read_packet()
-        .map_err(|e| ogg_error(&e))?
-        .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "empty Opus file"))?;
-    parse_head(&head.data).map(|(channels, _)| channels)
 }
 
 /// Channels and pre-skip from an `OpusHead` packet.

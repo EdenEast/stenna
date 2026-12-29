@@ -2160,20 +2160,6 @@ fn automatic_notes_from_a_local_provider_are_written_once_the_meeting_is_ready()
         "{transcript}"
     );
 
-    // An edit marks the notes edited; asking again replaces them.
-    engine
-        .send(Command::EditNote {
-            note: notes.items[0].id,
-            text: "They counted to four.".into(),
-        })
-        .unwrap();
-    assert_eq!(
-        until(&events, |_| true),
-        [Event::MeetingChanged { meeting }]
-    );
-    let edited = engine.store().notes(meeting).unwrap().unwrap();
-    assert!(edited.edited);
-    assert_eq!(edited.items[0].text, "They counted to four.");
     // Another template can be picked. Its prompt is read each time, so an
     // edit applies at once.
     std::fs::write(
@@ -2187,7 +2173,6 @@ fn automatic_notes_from_a_local_provider_are_written_once_the_meeting_is_ready()
         .unwrap();
     until(&events, |e| matches!(e, Event::NotesReady { .. }));
     let rewritten = engine.store().notes(meeting).unwrap().unwrap();
-    assert!(!rewritten.edited);
     assert_eq!(rewritten.template, Some(TemplateId::default()));
     assert_eq!(rewritten.items[0].text, "They counted.");
     let requests = ollama.requests.lock().unwrap().clone();

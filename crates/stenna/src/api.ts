@@ -99,10 +99,6 @@ export const api = {
   cancelDictation: () => invoke<void>("cancel_dictation"),
   /** Forgets the recent dictations. */
   clearDictations: () => invoke<void>("clear_dictations"),
-  /** Uses another mode for the dictation under way. */
-  pickMode: (mode: number) => invoke<void>("pick_mode", { mode }),
-  /** Opens the overlay's list of modes, or closes it. */
-  listModes: () => invoke<void>("list_modes"),
   /** Writes a recent dictation again in another mode, and copies it. The outcome arrives in the overview. */
   writeAgain: (dictation: number, mode: number) => invoke<void>("write_again", { dictation, mode }),
   /** The commands that can write for a mode, and their models. Takes a few seconds. */

@@ -26,7 +26,6 @@ stenna-core = { path = "../../core" }
 # with `macOSPrivateApi` in tauri.conf.json and does nothing elsewhere.
 tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-dialog = "2"
-global-hotkey = "=0.11.0"
 log = "=0.4.35"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
@@ -41,6 +40,9 @@ cleanup = ["stenna-core/cleanup"]
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+global-hotkey = "=0.11.0"
 
 # Wayland global shortcuts through the XDG Desktop Portal, and non-focusing
 # Wayland dictation overlay through wlr-layer-shell.

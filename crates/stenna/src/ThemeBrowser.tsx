@@ -102,7 +102,7 @@ export function ThemeBrowser({ open, setOpen, appearance, updateAppearance, desk
       setOpen(wanted);
     }}>
       <DialogBackdrop className="backdrop" />
-      <DialogContent ref={content} className="dialog theme-browser" data-agent-hidden="" tabIndex={-1} initialFocus={() => content.current}>
+      <DialogContent ref={content} className="dialog theme-browser" tabIndex={-1} initialFocus={() => content.current}>
         {strip}
         <div className="theme-browser-head">
           {shown ? (

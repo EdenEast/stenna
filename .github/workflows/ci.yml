@@ -73,6 +73,7 @@ jobs:
               - crates/core/**
               - crates/stenna/src-tauri/**
               - crates/stenna/src/bindings.ts
+              - Cargo.toml
               - rust-toolchain.toml
               - .cargo/**
             page:
@@ -122,8 +123,6 @@ jobs:
       - uses: nicknovitski/nix-develop@9be7cfb4b10451d3390a75dc18ad0465bed4932a # v1.2.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Build scripts record absolute paths, so a cache from before the
-          # repository and crates/monday were renamed may not work.
           key: stenna
           # Pull requests reuse main's cache without filling the 10 GB limit.
           save-if: ${{ github.ref == 'refs/heads/main' }}

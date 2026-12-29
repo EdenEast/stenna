@@ -62,8 +62,7 @@ use crate::dictation::{
 };
 use crate::import;
 use crate::meeting::{
-    MeetingId, MeetingState, Moment, MomentId, NoteId, Segment, SegmentId, Source, Span, SpeakerId,
-    Track,
+    MeetingId, MeetingState, Moment, MomentId, Segment, SegmentId, Source, Span, SpeakerId, Track,
 };
 use crate::models::{self, ModelFile, Pack, Progress, SpeechModel};
 use crate::notes::{self, NotesError, Provider, TemplateId};
@@ -309,16 +308,10 @@ pub enum Command {
     /// if it has none, and opens it. Ends in one `NoteOpened` or `Failed`.
     SendToObsidian(MeetingId),
     /// Writes, or rewrites, a `Ready` meeting's notes with `provider`.
-    /// Rewriting replaces the user's edits.
     WriteNotes {
         meeting: MeetingId,
         template: TemplateId,
         provider: Provider,
-    },
-    /// Changes one note's text; blank text removes the note.
-    EditNote {
-        note: NoteId,
-        text: String,
     },
     /// The person finished typing their own notes, which the store already
     /// has. Saving each pause in typing sends nothing; this one lets the
@@ -609,7 +602,12 @@ impl Engine {
     pub fn start(config: Config) -> Result<(Self, Receiver<Event>), StoreError> {
         let store = Store::open(&config.data_dir)?;
         let engine_store = Store::open(&config.data_dir)?;
-        let dictation_store = Store::open(&config.data_dir)?;
+        // Android has no dictation (ARCHITECTURE D6, D22).
+        let dictation_store = if cfg!(target_os = "android") {
+            None
+        } else {
+            Some(Store::open(&config.data_dir)?)
+        };
         let recovery = engine_store.recover()?;
         for meeting in &recovery.interrupted {
             log::warn!("meeting {meeting} was interrupted; it can be finalised");
@@ -894,7 +892,7 @@ impl EngineThread {
     fn new(
         config: Config,
         store: Store,
-        dictation_store: Store,
+        dictation_store: Option<Store>,
         events: SyncSender<Event>,
         (calendar, calendar_queue): (Sender<CalendarRequest>, Receiver<CalendarRequest>),
         (obsidian, obsidian_queue): (Sender<ObsidianRequest>, Receiver<ObsidianRequest>),
@@ -919,7 +917,11 @@ impl EngineThread {
                 .map_err(|error| log::error!("could not start the calendar thread: {error}"))
                 .ok()
         };
-        let obsidian_thread = {
+        // Android has no Obsidian CLI integration (ARCHITECTURE D6).
+        let obsidian_thread = if cfg!(target_os = "android") {
+            drop(obsidian_queue);
+            None
+        } else {
             let (config, events, cancel) = (config.clone(), events.clone(), cancel.clone());
             let calendar = CalendarLookup(calendar.clone());
             thread::Builder::new()
@@ -952,14 +954,16 @@ impl EngineThread {
                 .map_err(|error| log::error!("could not start the processor: {error}"))
                 .ok()
         };
-        let dictation = Dictation::start(
-            config.models.clone(),
-            dictation_store,
-            config.keep_speech_model,
-            events.clone(),
-        )
-        .map_err(|error| log::error!("could not start the dictation thread: {error}"))
-        .ok();
+        let dictation = dictation_store.and_then(|store| {
+            Dictation::start(
+                config.models.clone(),
+                store,
+                config.keep_speech_model,
+                events.clone(),
+            )
+            .map_err(|error| log::error!("could not start the dictation thread: {error}"))
+            .ok()
+        });
         let record_dictation_in_meeting =
             Arc::new(AtomicBool::new(config.record_dictation_in_meeting));
         Self {
@@ -1191,11 +1195,6 @@ impl EngineThread {
                 provider,
             } => {
                 self.ask_notes(NotesRequest::Write(meeting, template, provider));
-                Ok(())
-            }
-            Command::EditNote { note, text } => {
-                let meeting = self.store.edit_note(note, &text)?;
-                self.emit(Event::MeetingChanged { meeting });
                 Ok(())
             }
             Command::MyNotesTyped(meeting) => {

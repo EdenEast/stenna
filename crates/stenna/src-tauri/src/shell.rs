@@ -8,6 +8,7 @@
 //! thread needs the UI state. The player's lock comes before the UI state's:
 //! never take it while holding that one.
 
+#[cfg(any(windows, target_os = "macos"))]
 use std::cell::RefCell;
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -20,11 +21,13 @@ use std::time::{Duration, Instant};
 
 use crate::chime::Chime;
 use crate::dictation::{Dictation, Next, Pasted};
+#[cfg(any(windows, target_os = "macos"))]
+use crate::hotkeys::Hotkeys;
 #[cfg(target_os = "linux")]
 use crate::hotkeys::PortalState;
 #[cfg(target_os = "linux")]
 use crate::hotkeys::portal::{self, PortalAction, PortalHandle, PortalSink};
-use crate::hotkeys::{Hotkeys, Shortcuts, ShortcutsMode};
+use crate::hotkeys::{Shortcuts, ShortcutsMode};
 use crate::library::Library;
 use crate::look::Look;
 use crate::modes::{LanguageModel, Modes};
@@ -35,6 +38,7 @@ use crate::preferences::{Applied, Change, Preferences, Refused, SettingChange};
 use crate::settings::{self, PasteWith, PerShortcut, Settings, Shortcut};
 use crate::settings_bundle::{ImportStrategy, ImportedModes, SettingsBundle};
 use crate::state::{AppState, Playhead, Start, WelcomeLaunch};
+#[cfg(any(windows, target_os = "macos"))]
 use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
 use stenna_core::audio::mix::Mix;
 use stenna_core::audio::playback;
@@ -46,7 +50,7 @@ use stenna_core::obsidian::ObsidianEvent;
 use stenna_core::rewrite::RewriteEvent;
 
 use stenna_core::meeting::{MeetingId, MeetingState};
-use stenna_core::models::{self, Pack};
+use stenna_core::models::Pack;
 use stenna_core::notes::{TemplateId, templates};
 use stenna_core::{Command, Config, Engine, Event};
 use tauri::utils::config::WindowConfig;
@@ -63,6 +67,7 @@ use crate::recorder::Recorder;
 use crate::tray::Tray;
 use crate::views::{self, OverlayView, Overview};
 
+#[cfg(any(windows, target_os = "macos"))]
 thread_local! {
     /// Used on the main thread only: Windows delivers shortcuts to the
     /// thread that registered them. `None` if Stenna cannot register any.
@@ -205,9 +210,6 @@ impl Shell {
         window_config: WindowConfig,
     ) -> Result<Self, Box<dyn Error>> {
         log::info!("data folder: {}", data_dir.root().display());
-        if let Err(error) = models::move_old_folders(&data_dir.models()) {
-            log::warn!("could not move old model folders: {error}");
-        }
         let (mut settings, settings_problem) = Settings::load(&settings::path(data_dir.root()));
         let (calendar_links, links_problem) =
             settings::CalendarLinks::load(&settings::calendar_links_path(data_dir.root()));
@@ -587,6 +589,7 @@ impl Shell {
         if let Some(view) = pill {
             self.show_pill(pill_seq, view, overlay_on);
         }
+        #[cfg(any(windows, target_os = "macos"))]
         if held_changed {
             self.on_main_thread(move |_| {
                 HOTKEYS.with_borrow_mut(|hotkeys| {
@@ -597,6 +600,8 @@ impl Shell {
                 });
             });
         }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = (held_changed, held);
         if let Some(overview) = overview
             && let Err(error) = self.app.emit_to("main", "overview", overview)
         {
@@ -1375,6 +1380,7 @@ impl Shell {
         &self,
         f: impl FnOnce(&mut AppState, Option<&mut dyn Shortcuts>) -> (Applied, R),
     ) -> R {
+        #[cfg(any(windows, target_os = "macos"))]
         let (applied, out) = HOTKEYS.with_borrow_mut(|hotkeys| {
             self.change_before_emit(
                 |state| {
@@ -1390,6 +1396,15 @@ impl Shell {
                 },
             )
         });
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let (applied, out) = self.change_before_emit(
+            |state| (f(state, None), false),
+            |(applied, _)| {
+                if let Some(source) = &applied.calendar {
+                    self.use_calendar(source.clone());
+                }
+            },
+        );
         self.dispatch_settings_commands(applied.commands, applied.playback_speed_changed);
         out
     }
@@ -2056,6 +2071,7 @@ impl Shell {
         let Some(engine) = locked(&self.engine).take() else {
             return;
         };
+        #[cfg(any(windows, target_os = "macos"))]
         HOTKEYS.take();
         #[cfg(target_os = "linux")]
         if let Some(portal) = locked(&self.portal).take() {
@@ -2094,6 +2110,14 @@ impl Ui {
 
 /// Registers the shortcuts where Stenna owns them. Returns why any of them
 /// is not registered.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn start_hotkeys(_app: &AppHandle, _settings: &Settings) -> PerShortcut<Option<String>> {
+    PerShortcut::default()
+}
+
+/// Registers the shortcuts where Stenna owns them. Returns why any of them
+/// is not registered.
+#[cfg(any(windows, target_os = "macos"))]
 fn start_hotkeys(app: &AppHandle, settings: &Settings) -> PerShortcut<Option<String>> {
     if !settings::OWN_SHORTCUT {
         return PerShortcut::default();

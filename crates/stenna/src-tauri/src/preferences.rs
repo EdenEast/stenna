@@ -628,13 +628,12 @@ mod tests {
     use std::cell::RefCell;
     use std::fs;
 
-    use global_hotkey::hotkey::HotKey;
     use stenna_core::models::SpeechModel as Speech;
 
     use super::*;
     use crate::hotkeys::apply_shortcut_batch;
     use crate::modes::Runner;
-    use crate::settings::parse_hotkey;
+    use crate::settings::{HotKey, parse_hotkey};
     use crate::settings_bundle::ExportSelection;
 
     const READY: &[Pack] = &[Pack::Speech(Speech::ParakeetUltra)];

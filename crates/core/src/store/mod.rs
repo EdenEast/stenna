@@ -1273,7 +1273,7 @@ impl Store {
         let header = self
             .conn
             .query_row(
-                "SELECT provider, model, written_at_ms, edited, template \
+                "SELECT provider, model, written_at_ms, template \
                  FROM notes WHERE meeting_id = ?1",
                 params![meeting],
                 |row| {
@@ -1291,15 +1291,14 @@ impl Store {
                             model: row.get(1)?,
                         },
                         from_unix_ms(row.get(2)?),
-                        row.get::<_, i64>(3)? != 0,
                         // One this build does not know counts as unknown.
-                        row.get::<_, Option<String>>(4)?
+                        row.get::<_, Option<String>>(3)?
                             .and_then(|id| id.parse().ok()),
                     ))
                 },
             )
             .optional()?;
-        let Some((author, written_at, edited, template)) = header else {
+        let Some((author, written_at, template)) = header else {
             return Ok(None);
         };
         let mut stmt = self.conn.prepare(
@@ -1325,38 +1324,8 @@ impl Store {
             author,
             template,
             written_at,
-            edited,
             items,
         }))
-    }
-
-    /// Changes one note's text, or removes the note if `text` is blank.
-    /// Its sources stay. Marks the notes edited and returns their meeting.
-    pub fn edit_note(&self, note: NoteId, text: &str) -> Result<MeetingId> {
-        let tx = self.conn.unchecked_transaction()?;
-        let meeting: MeetingId = tx
-            .query_row(
-                "SELECT meeting_id FROM note_items WHERE id = ?1",
-                params![note],
-                |row| row.get(0),
-            )
-            .optional()?
-            .ok_or(StoreError::NotFound("note"))?;
-        let text = text.trim();
-        if text.is_empty() {
-            tx.execute("DELETE FROM note_items WHERE id = ?1", params![note])?;
-        } else {
-            tx.execute(
-                "UPDATE note_items SET text = ?2 WHERE id = ?1",
-                params![note, text],
-            )?;
-        }
-        tx.execute(
-            "UPDATE notes SET edited = 1 WHERE meeting_id = ?1",
-            params![meeting],
-        )?;
-        tx.commit()?;
-        Ok(meeting)
     }
 
     // ---- reads -----------------------------------------------------------
