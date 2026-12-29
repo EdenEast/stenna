@@ -14,31 +14,27 @@ pub struct Wav {
 }
 
 impl Wav {
-    /// Reads PCM (8–32 bit) or float WAV.
+    /// Reads PCM (8–32 bit) or float WAV through the shared Symphonia decoder.
     pub fn read(path: &Path) -> io::Result<Self> {
-        let mut reader = hound::WavReader::open(path).map_err(io::Error::other)?;
-        let spec = reader.spec();
-        let samples = match spec.sample_format {
-            hound::SampleFormat::Float => reader
-                .samples::<f32>()
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(io::Error::other)?,
-            hound::SampleFormat::Int => {
-                #[expect(clippy::cast_precision_loss, reason = "a power of two")]
-                let scale = (1u64 << (spec.bits_per_sample - 1)) as f32;
-                reader
-                    .samples::<i32>()
-                    .map(|s| {
-                        #[expect(clippy::cast_precision_loss, reason = "audio samples")]
-                        s.map(|s| s as f32 / scale)
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(io::Error::other)?
-            }
-        };
+        let mut sample_rate = 0;
+        let mut channels = 0;
+        let mut samples = Vec::new();
+        super::decode::decode(path, &mut |block| {
+            sample_rate = block.rate.get();
+            channels = block.channels.get();
+            samples.extend_from_slice(block.samples);
+            Ok(())
+        })
+        .map_err(|error| io::Error::other(error.to_string()))?;
+        if sample_rate == 0 || channels == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "audio file has no samples",
+            ));
+        }
         Ok(Self {
-            sample_rate: spec.sample_rate,
-            channels: spec.channels,
+            sample_rate,
+            channels,
             samples,
         })
     }
