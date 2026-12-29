@@ -311,8 +311,7 @@ impl Transcript<'_> {
 /// The notes, each kind under its own heading, and who wrote them.
 fn render_notes(notes: &Notes, format: Format) -> String {
     let markdown = format == Format::Markdown;
-    let edited = if notes.edited { ", then edited" } else { "" };
-    let by = format!("Written by {}{edited}.", notes.author);
+    let by = format!("Written by {}.", notes.author);
     let mut out = if markdown {
         format!("## Notes\n\n*{}*\n\n", escape(&by))
     } else {
@@ -493,7 +492,6 @@ mod tests {
                 },
                 template: None,
                 written_at: UNIX_EPOCH,
-                edited: true,
                 items: vec![
                     note(1, Section::new("Summary", false), "The *budget* is fine."),
                     note(
@@ -519,7 +517,7 @@ mod tests {
                  \n\
                  ## Notes\n\
                  \n\
-                 *Written by qwen3.5:2b (Ollama), then edited.*\n\
+                 *Written by qwen3.5:2b (Ollama).*\n\
                  \n\
                  ### Summary\n\
                  \n\
@@ -541,7 +539,7 @@ mod tests {
                 "Standup\n\
                  2024-02-29 13:37 UTC · 2:05 · Me, Ada\n\
                  \n\
-                 Notes. Written by qwen3.5:2b (Ollama), then edited.\n\
+                 Notes. Written by qwen3.5:2b (Ollama).\n\
                  \n\
                  Summary\n\
                  - The *budget* is fine.\n\

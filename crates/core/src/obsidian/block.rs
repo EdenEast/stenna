@@ -322,7 +322,6 @@ mod tests {
                 },
                 template: None,
                 written_at: SystemTime::UNIX_EPOCH,
-                edited: false,
                 items: vec![
                     note(1, Section::new("Summary", false), "We met."),
                     note(

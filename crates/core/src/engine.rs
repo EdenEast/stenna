@@ -62,8 +62,7 @@ use crate::dictation::{
 };
 use crate::import;
 use crate::meeting::{
-    MeetingId, MeetingState, Moment, MomentId, NoteId, Segment, SegmentId, Source, Span, SpeakerId,
-    Track,
+    MeetingId, MeetingState, Moment, MomentId, Segment, SegmentId, Source, Span, SpeakerId, Track,
 };
 use crate::models::{self, ModelFile, Pack, Progress, SpeechModel};
 use crate::notes::{self, NotesError, Provider, TemplateId};
@@ -309,16 +308,10 @@ pub enum Command {
     /// if it has none, and opens it. Ends in one `NoteOpened` or `Failed`.
     SendToObsidian(MeetingId),
     /// Writes, or rewrites, a `Ready` meeting's notes with `provider`.
-    /// Rewriting replaces the user's edits.
     WriteNotes {
         meeting: MeetingId,
         template: TemplateId,
         provider: Provider,
-    },
-    /// Changes one note's text; blank text removes the note.
-    EditNote {
-        note: NoteId,
-        text: String,
     },
     /// The person finished typing their own notes, which the store already
     /// has. Saving each pause in typing sends nothing; this one lets the
@@ -1191,11 +1184,6 @@ impl EngineThread {
                 provider,
             } => {
                 self.ask_notes(NotesRequest::Write(meeting, template, provider));
-                Ok(())
-            }
-            Command::EditNote { note, text } => {
-                let meeting = self.store.edit_note(note, &text)?;
-                self.emit(Event::MeetingChanged { meeting });
                 Ok(())
             }
             Command::MyNotesTyped(meeting) => {

@@ -1226,7 +1226,6 @@ pub struct MeetingNotes {
     /// The template they were written with, if known. It may be deleted.
     #[cfg_attr(test, ts(type = "string | null"))]
     pub template: Option<TemplateId>,
-    pub edited: bool,
     /// The meeting was transcribed again after they were written.
     pub outdated: bool,
     pub sections: Vec<NotesSection>,
@@ -1705,7 +1704,6 @@ impl Detail {
             notes: detail.notes.as_ref().map(|notes| MeetingNotes {
                 author: notes.author.to_string(),
                 template: notes.template,
-                edited: notes.edited,
                 outdated: detail
                     .transcription
                     .again_at

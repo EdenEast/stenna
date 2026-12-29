@@ -39,7 +39,7 @@ const speakers = [
 const words = ["Let's start with the Android beta. How did the first tests go?", 'Recording works on the emulator. We still need to try a real phone.', 'I can lend you my mid-range phone for testing.'];
 const rows = Array.from({ length: 40 }, (_, i) => ({ kind: 'line', id: i + 1, at: 852000 + i * 14000, dictation: false, text: words[i % 3],
   voice: i % 3 === 0 ? { kind: 'me' } : { kind: 'remote', speaker: i % 3 }, name: ['Me', 'Priya Shah', 'Speaker 2'][i % 3] }));
-const notes = { author: 'Ollama', template: 'default', edited: false, sections: [
+const notes = { author: 'Ollama', template: 'default', sections: [
   { heading: 'Summary', tasks: false, items: [{ text: 'The Android beta is ready for a small round of device testing.', sources: [] }] },
   { heading: 'Decisions', tasks: false, items: [{ text: 'Start with the **internal team**.', sources: [2] }, { text: 'Fix recording issues before adding features.', sources: [30] }] },
   { heading: 'Next *steps*', tasks: true, items: [{ text: 'Test Bluetooth audio on two phones.', sources: [3] }] },
@@ -477,21 +477,12 @@ try {
   await mode(page, "Meetings");
   await page.getByRole("option", { name: /Roadmap sync/ }).click();
   const written = page.getByRole("region", { name: "Meeting notes" });
-  // Notes that were edited say so before they are replaced.
-  const editNotes = (edited) => page.evaluate((edited) => {
-    window.shellTest.notes.edited = edited;
-    window.shellTest.patch({ revision: window.shellTest.overview().revision + 1 });
-  }, edited);
-  await editNotes(true);
-  await written.getByText("edited").first().waitFor();
   await written.getByRole("button", { name: "Rewrite summary…" }).click();
   const summary = page.getByRole("alertdialog");
   await summary.getByText(/Sends the transcript .* to Google\..*Antigravity keeps a copy of the transcript/).waitFor();
-  await summary.getByText(/with your edits/).waitFor();
   await summary.getByRole("button", { name: "Send to Gemini" }).click();
   assert.deepEqual((await calls(page, "writeNotes")).at(-1)?.slice(1, 3),
     [1, { runsOn: "gemini", model: "gemini-helium-low", thinking: null }]);
-  await editNotes(false);
   await page.evaluate((notes) => {
     const { settings } = window.shellTest.overview();
     window.shellTest.patch({ settings: { ...settings, notes } });

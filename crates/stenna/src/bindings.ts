@@ -381,7 +381,7 @@ export type MeetingNotes = { author: string,
 /**
  * The template they were written with, if known. It may be deleted.
  */
-template: string | null, edited: boolean, 
+template: string | null, 
 /**
  * The meeting was transcribed again after they were written.
  */

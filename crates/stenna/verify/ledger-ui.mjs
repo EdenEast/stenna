@@ -39,7 +39,7 @@ const rows = [
   { kind: 'line', id: 4, at: 915000, voice: { kind: 'remote', speaker: null }, name: 'Others', text: 'Sounds good.' }
 ];
 const notes = {
-  author: 'Ollama', template: 'default', edited: false,
+  author: 'Ollama', template: 'default',
   sections: [
     { heading: 'Decisions', tasks: false, items: [
       { text: 'Run the Android beta on real phones.', sources: [1, 2, 4] }

@@ -482,17 +482,11 @@ fn search_finds_titles_first_then_lines_and_notes() {
     let found = store.find(&Query::parse("keep"), 10).unwrap();
     assert_eq!(found[0].hits[0].snippet, "[Keep] the roadmap.");
 
-    // Edits and removals reach the index.
-    store.edit_note(decision, "Drop it.").unwrap();
-    assert_eq!(search(&store, "keep"), []);
-    assert_eq!(
-        search(&store, "drop"),
-        [(noted, vec![Place::Note(decision)])]
-    );
+    // Removals reach the index.
     store
         .replace_notes(noted, &author, None, at(4), &[])
         .unwrap();
-    assert_eq!(search(&store, "drop"), []);
+    assert_eq!(search(&store, "keep"), []);
 }
 
 #[test]
@@ -805,7 +799,6 @@ fn notes_round_trip_in_their_sections_and_are_replaced_whole() {
     assert_eq!(notes.author, author);
     assert_eq!(notes.template, Some(TemplateId::Own(7)));
     assert_eq!(notes.written_at, at(1_100));
-    assert!(!notes.edited);
     let items: Vec<_> = notes
         .items
         .iter()
@@ -820,8 +813,7 @@ fn notes_round_trip_in_their_sections_and_are_replaced_whole() {
         ]
     );
 
-    // Rewriting replaces every item, and forgets the edit.
-    store.edit_note(notes.items[0].id, "Edited").unwrap();
+    // Rewriting replaces every item.
     let codex = Author {
         provider: ProviderKind::Codex,
         model: None,
@@ -838,53 +830,8 @@ fn notes_round_trip_in_their_sections_and_are_replaced_whole() {
     let notes = store.notes(id).unwrap().unwrap();
     assert_eq!(notes.author, codex);
     assert_eq!(notes.template, None);
-    assert!(!notes.edited);
     assert_eq!(notes.items.len(), 1);
     assert_eq!(notes.items[0].text, "Ship.");
-}
-
-#[test]
-fn editing_a_note_keeps_its_sources_and_blank_text_removes_it() {
-    let (_dir, _data, store) = open();
-    let id = store.create_meeting(at(1_000)).unwrap();
-    let line = store
-        .insert_segment(
-            id,
-            Source::Mic,
-            Span::between(secs(0.0), secs(1.0)),
-            "Hi",
-            &[],
-        )
-        .unwrap()
-        .id;
-    let author = Author {
-        provider: ProviderKind::Claude,
-        model: None,
-    };
-    store
-        .replace_notes(
-            id,
-            &author,
-            None,
-            at(1_100),
-            &[
-                note(summary(), "One.", &[line]),
-                note(summary(), "Two.", &[]),
-            ],
-        )
-        .unwrap();
-    let items = store.notes(id).unwrap().unwrap().items;
-    assert_eq!(store.edit_note(items[0].id, "  One, better. ").unwrap(), id);
-    store.edit_note(items[1].id, "   ").unwrap();
-    let notes = store.notes(id).unwrap().unwrap();
-    assert!(notes.edited);
-    assert_eq!(notes.items.len(), 1);
-    assert_eq!(notes.items[0].text, "One, better.");
-    assert_eq!(notes.items[0].sources, [line]);
-    assert!(matches!(
-        store.edit_note(items[1].id, "gone"),
-        Err(StoreError::NotFound(_))
-    ));
 
     // Notes go with their meeting.
     store.delete_meeting(id).unwrap();
@@ -1362,7 +1309,7 @@ fn an_older_database_keeps_its_notes_as_sections() {
             (action(), "Ada: send the budget.", vec![line]),
         ]
     );
-    // Still searchable, and an edit is still indexed.
+    // Still searchable after migration.
     let found = |query| -> Vec<MeetingId> {
         search(&store, query)
             .into_iter()
@@ -1370,11 +1317,6 @@ fn an_older_database_keeps_its_notes_as_sections() {
             .collect()
     };
     assert_eq!(found("friday"), [id]);
-    store
-        .edit_note(kept.items[1].id, "Ship on Monday.")
-        .unwrap();
-    assert_eq!(found("friday"), []);
-    assert_eq!(found("monday"), [id]);
     // Deleting the meeting still takes its items and sources.
     store.delete_meeting(id).unwrap();
     drop(store);
@@ -1466,9 +1408,6 @@ fn an_older_database_keeps_its_notes_and_takes_gemini_ones() {
             &[note(summary(), "Budget is fine.", &[line])],
         )
         .unwrap();
-    store
-        .edit_note(store.notes(id).unwrap().unwrap().items[0].id, "Edited")
-        .unwrap();
     drop(store);
     age_notes(&data);
     let old = rusqlite::Connection::open(data.database()).unwrap();
@@ -1483,9 +1422,8 @@ fn an_older_database_keeps_its_notes_and_takes_gemini_ones() {
     let kept = store.notes(id).unwrap().unwrap();
     assert_eq!(kept.author, ollama);
     assert_eq!(kept.template, Some(TemplateId::Own(7)));
-    assert!(kept.edited);
     assert_eq!(kept.items.len(), 1);
-    assert_eq!(kept.items[0].text, "Edited");
+    assert_eq!(kept.items[0].text, "Budget is fine.");
     assert_eq!(kept.items[0].sources, [line]);
 
     let gemini = Author {
