@@ -87,7 +87,6 @@ run-debug-fast: build-debug-fast
 run-debug *args: (build-debug args)
     open target/debug/bundle/macos/Stenna.app
 
-[working-directory: 'crates/stenna']
 debug: run-debug
 
 # Run Stenna in debug mode and open the quick setup guide (saves choices)
