@@ -174,38 +174,9 @@ impl Hotkeys {
 
 impl Shortcuts for Hotkeys {
     fn set(&mut self, which: Shortcut, text: &str) -> Result<(), String> {
-        let new = settings::parse_hotkey(text)?;
-        let old = *self.keys.get(which);
-        if old == Some(new) {
-            return Ok(());
-        }
-        // The system says so too, but not of keys held only at times.
-        if let Some(other) = Shortcut::ALL
-            .into_iter()
-            .find(|&other| other != which && *self.keys.get(other) == Some(new))
-        {
-            return Err(format!("it is the {}", other.name()));
-        }
-        let held = self.is_held(which);
-        if let Some(old) = old.filter(|_| held)
-            && let Err(error) = self.manager.unregister(old)
-        {
-            log::error!("could not unregister {old}: {error}");
-        }
-        match self.manager.register(new) {
-            Ok(()) => {
-                // Registered only to find out that it can be.
-                if !held && let Err(error) = self.manager.unregister(new) {
-                    log::error!("could not give {new} back: {error}");
-                }
-                *self.keys.get_mut(which) = Some(new);
-                Ok(())
-            }
-            Err(error) => {
-                *self.keys.get_mut(which) =
-                    old.filter(|&old| !held || self.manager.register(old).is_ok());
-                Err(error.to_string())
-            }
+        match self.set_all(&[(which, text)]).get(which).clone() {
+            Some(error) => Err(error),
+            None => Ok(()),
         }
     }
 
