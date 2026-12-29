@@ -94,6 +94,7 @@ export function MeetingPane({
   const [editing, setEditing] = useState<number>();
   const [activeMoment, setActiveMoment] = useState<number>();
   const [showDictation, setShowDictation] = useState(true);
+  const [mobileSection, setMobileSection] = useState<"summary" | "notes">("summary");
   const stopEditing = useCallback(() => setEditing(undefined), []);
   useEffect(() => {
     setPicking(undefined);
@@ -101,6 +102,7 @@ export function MeetingPane({
     setHighlighted(undefined);
     setActiveMoment(undefined);
     setShowDictation(true);
+    setMobileSection("summary");
   }, [meeting.id]);
 
   const dictationCount = useMemo(() => lines.filter((line) => line.dictation).length, [lines]);
@@ -352,12 +354,13 @@ export function MeetingPane({
       {isLive ? "Live transcript" : "Transcript"}
     </button>
   );
-  const count = { speakers: speakers.length };
+  const count = { transcript: lines.length > 0 ? lines.length : undefined, speakers: speakers.length };
   const panelTitle = meeting.title || "Untitled meeting";
   const transcriptFooter = isLive
     ? overview.recording?.paused ? "Recording paused" : "Listening…"
     : lines.length > 0 ? "Select a line to jump to it." : "Waiting for recording";
   const speakersFooter = `${speakers.length} ${speakers.length === 1 ? "speaker" : "speakers"}`;
+  const mobileNote = layout === "phone" && !isLive;
 
   return (
     <>
@@ -377,6 +380,35 @@ export function MeetingPane({
               run={run}
               say={say}
             />
+            {mobileNote && (
+              <div className="mobile-tabs" role="tablist" aria-label="Meeting sections">
+                <button type="button" role="tab" aria-selected={mobileSection === "summary"}
+                  onClick={() => {
+                    setMobileSection("summary");
+                    note.current?.querySelector<HTMLElement>(".written")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}>
+                  Summary
+                </button>
+                <button type="button" role="tab" aria-selected={mobileSection === "notes"}
+                  onClick={() => {
+                    setMobileSection("notes");
+                    const box = note.current?.querySelector<HTMLElement>(".my-notes");
+                    box?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}>
+                  My notes
+                </button>
+                <button type="button" role="tab" aria-selected={false}
+                  onClick={() => panels.show("transcript")}>
+                  Transcript
+                </button>
+                {view.has.includes("speakers") && (
+                  <button type="button" role="tab" aria-selected={false}
+                    onClick={() => panels.show("speakers")}>
+                    Speakers
+                  </button>
+                )}
+              </div>
+            )}
             {meeting.state.kind === "processing" && (
               <div className="proc" role="status">
                 <div className="proc-row">

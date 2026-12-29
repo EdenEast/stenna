@@ -35,6 +35,8 @@ type Props = {
   prepare: () => void;
   importFile: () => void;
   run: (request: Promise<unknown>) => void;
+  /** Rendered inside the unified desktop workspace rail instead of a standalone sidebar. */
+  embedded?: boolean;
 };
 
 const bucketOrder: readonly DateBucket[] = ["Today", "Yesterday", "Previous 7 days", "Earlier"];
@@ -44,7 +46,7 @@ const searchKeys = isMac ? "⌘ K" : "Ctrl K";
 
 export function Library({
   overview, query, setQuery, searchRef, tag, setTag, toName, clearToName, results,
-  open, openLive, prepare, importFile, run,
+  open, openLive, prepare, importFile, run, embedded = false,
 }: Props) {
   const live = overview.recording?.meeting;
   const isLive = live !== undefined && overview.shown === live;
@@ -73,19 +75,35 @@ export function Library({
     }
   }
 
-  return (
-    <aside className="library" aria-label="Meetings">
-      <SideHead title="Meetings">
-        {!overview.settings.mobile && (
-          <button type="button" className="icon-btn" disabled={!overview.models.ready || isImportRunning(overview.import)}
-            onClick={importFile} aria-label="Import" title="Import an audio file">
-            <Download size={16} aria-hidden="true" />
+  const content = (
+    <>
+      {embedded ? (
+        <div className="rail-meetings-head">
+          <span className="rail-meetings-title">Meetings</span>
+          <span className="sp" />
+          {!overview.settings.mobile && (
+            <button type="button" className="icon-btn" disabled={!overview.models.ready || isImportRunning(overview.import)}
+              onClick={importFile} aria-label="Import" title="Import an audio file">
+              <Download size={15} aria-hidden="true" />
+            </button>
+          )}
+          <button type="button" className="btn ghost" aria-label="New meeting" title="Prepare a new meeting" onClick={prepare}>
+            <Plus size={15} aria-hidden="true" /> New
           </button>
-        )}
-        <button type="button" className="btn ghost" aria-label="New meeting" title="Prepare a new meeting" onClick={prepare}>
-          <Plus size={16} aria-hidden="true" /> New
-        </button>
-      </SideHead>
+        </div>
+      ) : (
+        <SideHead title="Meetings">
+          {!overview.settings.mobile && (
+            <button type="button" className="icon-btn" disabled={!overview.models.ready || isImportRunning(overview.import)}
+              onClick={importFile} aria-label="Import" title="Import an audio file">
+              <Download size={16} aria-hidden="true" />
+            </button>
+          )}
+          <button type="button" className="btn ghost" aria-label="New meeting" title="Prepare a new meeting" onClick={prepare}>
+            <Plus size={16} aria-hidden="true" /> New
+          </button>
+        </SideHead>
+      )}
 
       <div className="search-row">
         <InputGroup className="search">
@@ -208,7 +226,13 @@ export function Library({
           </p>
         )}
       </div>
-      <DrawerFoot />
+      {!embedded && <DrawerFoot />}
+    </>
+  );
+
+  return (
+    <aside className={embedded ? "rail-meetings" : "library"} aria-label="Meetings">
+      {content}
     </aside>
   );
 }

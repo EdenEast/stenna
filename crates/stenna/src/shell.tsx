@@ -103,9 +103,17 @@ export function SideHead({ title, children }: { title: string; children?: ReactN
   );
 }
 
-export function ThemeButton() {
+export function ThemeButton({ labeled }: { labeled?: boolean } = {}) {
   const { dark, switchTheme } = useShell();
   const label = dark ? "Use light theme" : "Use dark theme";
+  if (labeled) {
+    return (
+      <button type="button" className="btn ghost rail-foot-btn" aria-label={label} title={label} onClick={switchTheme}>
+        {dark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+        <span>{dark ? "Light" : "Dark"}</span>
+      </button>
+    );
+  }
   return (
     <button type="button" className="icon-btn" aria-label={label} title={label} onClick={switchTheme}>
       {dark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
@@ -130,17 +138,20 @@ export function DrawerFoot() {
  * The bar above a mode's main area. On a phone it opens the sidebar, and in a
  * compact window it switches between the mode's areas.
  */
-export function MainBar({ title, areas, back, children }: {
+export function MainBar({ title, areas, back, leftToggle, children }: {
   title: string;
   /** The mode's areas, for a compact window. */
   areas: readonly { pane: Pane; label: string }[];
   /** The place a link was followed from, if one was. */
   back: { label: string; go: () => void } | undefined;
+  /** Reopens the desktop workspace rail when it is collapsed. */
+  leftToggle?: ReactNode;
   children?: ReactNode;
 }) {
   const { layout, pane, setPane, covered } = useShell();
   return (
     <header className="mainbar" inert={covered}>
+      {layout === "wide" && leftToggle}
       {layout === "phone" && (
         <button type="button" className="icon-btn" aria-label={`Show ${areas[0].label}`} aria-expanded={pane === "list"}
           onClick={() => setPane("list")}>
