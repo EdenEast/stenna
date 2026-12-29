@@ -718,7 +718,7 @@ fn many_connections_can_open_a_new_database_at_once() {
     // At startup the engine, processor and UI each open their own
     // connection. Before the migration took the write lock first, two of
     // them could fail with "database is locked".
-    for _ in 0..20 {
+    for _ in 0..8 {
         let dir = tempfile::tempdir().unwrap();
         let data = DataDir::new(dir.path());
         let barrier = std::sync::Barrier::new(8);

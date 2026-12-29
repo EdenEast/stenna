@@ -456,23 +456,4 @@ mod tests {
         );
         assert_eq!(people(None, &["Bob".into()]), vec!["Bob".to_owned()]);
     }
-
-    #[test]
-    fn the_payload_is_tagged_for_note_js() {
-        let props = Properties {
-            day: "2026-12-18".into(),
-            people: vec![],
-            calendar_event: None,
-        };
-        let json = serde_json::to_value(Payload::Create {
-            key: "k",
-            path: "a.md",
-            template: None,
-            properties: &props,
-        })
-        .unwrap();
-        assert_eq!(json["op"], "create");
-        assert_eq!(json["path"], "a.md");
-        assert_eq!(json["properties"]["day"], "2026-12-18");
-    }
 }

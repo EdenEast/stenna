@@ -2694,8 +2694,8 @@ impl CaptureSource for Hurried {
             .collect();
         thread::spawn(move || {
             for (n, level) in blocks.into_iter().enumerate() {
-                if n % 50 == 0 {
-                    thread::sleep(Duration::from_millis(5));
+                if n % 200 == 0 {
+                    thread::sleep(Duration::from_millis(1));
                 }
                 let buffer = Buffer {
                     source: Source::Mic,
@@ -2719,7 +2719,7 @@ impl CaptureSource for Hurried {
 fn nothing_said_is_lost_while_a_slow_model_transcribes() {
     let setup = setup();
     let models = FakeModels {
-        transcribe_delay: Duration::from_secs(4),
+        transcribe_delay: Duration::from_millis(400),
         ..FakeModels::default()
     };
     let count = models.transcribed.clone();

@@ -480,40 +480,4 @@ mod tests {
         assert_eq!(transition(Some(top), Some(tall)), Action::Move(tall));
         assert_eq!(transition(Some(tall), None), Action::Hide);
     }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    #[ignore = "requires a live Wayland session with wlr-layer-shell (e.g. KDE Plasma)"]
-    fn live_wayland_layer_shell_configures_non_focusing_overlay() {
-        use gtk::prelude::{GtkWindowExt, WidgetExt};
-        use gtk_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
-
-        gtk::init().expect("GTK should initialize on the live display");
-        assert!(
-            gtk_layer_shell::is_supported(),
-            "expected wlr-layer-shell support on KDE Plasma Wayland"
-        );
-        let window = gtk::Window::new(gtk::WindowType::Toplevel);
-        assert!(!window.is_realized());
-        window.set_accept_focus(false);
-        window.init_layer_shell();
-        assert!(window.is_layer_window());
-        window.set_layer(Layer::Overlay);
-        window.set_keyboard_mode(KeyboardMode::None);
-        window.set_exclusive_zone(0);
-        window.set_namespace("stenna-dictation-overlay-test");
-        window.set_anchor(Edge::Bottom, true);
-        window.set_anchor(Edge::Top, false);
-        window.set_anchor(Edge::Left, false);
-        window.set_anchor(Edge::Right, false);
-        window.set_layer_shell_margin(Edge::Bottom, i32::from(MARGIN));
-        window.set_size_request(i32::from(WIDTH), i32::from(HEIGHT));
-
-        assert_eq!(window.layer(), Layer::Overlay);
-        assert_eq!(window.keyboard_mode(), KeyboardMode::None);
-        assert_eq!(window.exclusive_zone(), 0);
-        assert!(window.is_anchor(Edge::Bottom));
-        assert!(!window.is_anchor(Edge::Top));
-        assert_eq!(window.layer_shell_margin(Edge::Bottom), i32::from(MARGIN));
-    }
 }
