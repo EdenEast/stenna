@@ -3,8 +3,7 @@
 //! Doing a transcript again replaces its lines, on the processor thread. A
 //! summary cites the lines it read minutes earlier, on the notes thread. If
 //! both ran at once, the summary would cite lines that are gone, or whose ids
-//! now belong to other lines. Deleting the meeting frees its own id too, so the
-//! summary could even land on the next recording.
+//! now belong to other lines. Deleting the meeting takes its lines too.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

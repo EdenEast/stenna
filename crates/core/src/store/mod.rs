@@ -983,8 +983,8 @@ impl Store {
             .execute("DELETE FROM meetings WHERE id = ?1", params![meeting])?;
         found(changed, "meeting")?;
         let dir = self.data_dir.meeting_audio(meeting);
-        // The meeting has gone either way, and callers must hear so: its id
-        // may be used again. The next start removes what is left.
+        // The meeting has gone either way, and callers must hear so. The next
+        // start removes what is left.
         if let Err(error) = std::fs::remove_dir_all(&dir)
             && error.kind() != io::ErrorKind::NotFound
         {

@@ -2018,6 +2018,32 @@ fn retrying_an_import_replaces_its_failed_meeting() {
 }
 
 #[test]
+fn retrying_an_import_whose_meeting_was_deleted_replaces_nothing() {
+    let setup = setup();
+    let (file, replaces, engine, events) = failed_import(&setup);
+    engine.send(Command::DeleteMeeting(replaces)).unwrap();
+    until(&events, |e| matches!(e, Event::MeetingDeleted { .. }));
+    // The next meeting must not be taken for the one deleted.
+    engine.send(Command::ImportFile(file.clone())).unwrap();
+    let first = imported(&until(&events, import_ended));
+    assert_ne!(first, replaces);
+    engine
+        .send(Command::RetryImport { file, replaces })
+        .unwrap();
+    let second = imported(&until(&events, import_ended));
+    let mut kept: Vec<_> = engine
+        .store()
+        .meetings()
+        .unwrap()
+        .iter()
+        .map(|meeting| meeting.id)
+        .collect();
+    kept.sort_unstable();
+    assert_eq!(kept, [first, second]);
+    engine.shutdown().unwrap();
+}
+
+#[test]
 fn retrying_an_import_keeps_a_meeting_it_cannot_or_need_not_replace() {
     let setup = setup();
     let (file, replaces, engine, events) = failed_import(&setup);
@@ -2299,7 +2325,7 @@ fn a_transcript_is_not_replaced_while_its_notes_are_written() {
             speech: None,
         })
         .unwrap();
-    // Nor deleted: the next recording could get its id, then its notes.
+    // Nor deleted.
     engine.send(Command::DeleteMeeting(meeting)).unwrap();
     let seen = until(&events, |e| matches!(e, Event::NotesReady { .. }));
     let refused = seen
