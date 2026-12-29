@@ -142,9 +142,6 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let data_dir = DataDir::new(root);
-    if let Err(error) = models::move_old_folders(&data_dir.models()) {
-        eprintln!("warning: could not move old model folders: {error}");
-    }
     let options =
         speech_option(&mut args).and_then(|speech| Ok((speech, cleanup_options(&mut args)?)));
     let (speech, tidy) = match options {

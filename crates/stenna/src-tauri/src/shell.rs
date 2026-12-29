@@ -46,7 +46,7 @@ use stenna_core::obsidian::ObsidianEvent;
 use stenna_core::rewrite::RewriteEvent;
 
 use stenna_core::meeting::{MeetingId, MeetingState};
-use stenna_core::models::{self, Pack};
+use stenna_core::models::Pack;
 use stenna_core::notes::{TemplateId, templates};
 use stenna_core::{Command, Config, Engine, Event};
 use tauri::utils::config::WindowConfig;
@@ -205,9 +205,6 @@ impl Shell {
         window_config: WindowConfig,
     ) -> Result<Self, Box<dyn Error>> {
         log::info!("data folder: {}", data_dir.root().display());
-        if let Err(error) = models::move_old_folders(&data_dir.models()) {
-            log::warn!("could not move old model folders: {error}");
-        }
         let (mut settings, settings_problem) = Settings::load(&settings::path(data_dir.root()));
         let (calendar_links, links_problem) =
             settings::CalendarLinks::load(&settings::calendar_links_path(data_dir.root()));

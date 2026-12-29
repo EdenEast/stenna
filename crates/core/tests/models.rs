@@ -242,31 +242,6 @@ fn speech_model_ids_match_settings_and_the_command_line() {
 }
 
 #[test]
-fn ultra_moves_out_of_the_old_asr_folder_without_downloading_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let models = dir.path();
-    let ultra = SpeechModel::ParakeetUltra;
-    let file = ultra.file();
-    let old = models.join("asr");
-    std::fs::create_dir_all(&old).unwrap();
-    let name = file.path.rsplit_once('/').unwrap().1;
-    std::fs::write(old.join(name), name).unwrap();
-
-    models::move_old_folders(models).unwrap();
-
-    assert!(!old.exists());
-    assert_eq!(
-        std::fs::read_to_string(file.local_path(models)).unwrap(),
-        name
-    );
-    // Again, and on a fresh install: nothing to do.
-    models::move_old_folders(models).unwrap();
-    let fresh = tempfile::tempdir().unwrap();
-    models::move_old_folders(fresh.path()).unwrap();
-    assert!(!fresh.path().join("speech").exists());
-}
-
-#[test]
 fn deleting_a_pack_removes_its_own_files_and_tolerates_absence() {
     let dir = tempfile::tempdir().unwrap();
     let models = dir.path();

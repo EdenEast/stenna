@@ -358,24 +358,6 @@ impl FromStr for SpeechModel {
     }
 }
 
-/// Moves Ultra out of `asr`, where Stenna kept its only speech model before
-/// there was a choice, into `speech/parakeet-ultra` beside the others. A
-/// rename, so nothing downloads again. Does nothing once moved, or on a new
-/// install. Call it before checking which models are installed.
-pub fn move_old_folders(models: &Path) -> io::Result<()> {
-    let old = models.join("asr");
-    let new = SpeechModel::ParakeetUltra.dir(models);
-    if !old.is_dir() || new.exists() {
-        return Ok(());
-    }
-    if let Some(parent) = new.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::rename(&old, &new)?;
-    log::info!("moved {} to {}", old.display(), new.display());
-    Ok(())
-}
-
 /// Diarization: Streaming Sortformer v3 (Nemotron-3 Diarization), `Q8_0` GGUF.
 pub const DIARIZER: ModelFile = ModelFile {
     path: "diar/Nemotron-3-Diarization-Q8_0.gguf",
