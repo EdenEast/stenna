@@ -602,7 +602,12 @@ impl Engine {
     pub fn start(config: Config) -> Result<(Self, Receiver<Event>), StoreError> {
         let store = Store::open(&config.data_dir)?;
         let engine_store = Store::open(&config.data_dir)?;
-        let dictation_store = Store::open(&config.data_dir)?;
+        // Android has no dictation (ARCHITECTURE D6, D22).
+        let dictation_store = if cfg!(target_os = "android") {
+            None
+        } else {
+            Some(Store::open(&config.data_dir)?)
+        };
         let recovery = engine_store.recover()?;
         for meeting in &recovery.interrupted {
             log::warn!("meeting {meeting} was interrupted; it can be finalised");
@@ -887,7 +892,7 @@ impl EngineThread {
     fn new(
         config: Config,
         store: Store,
-        dictation_store: Store,
+        dictation_store: Option<Store>,
         events: SyncSender<Event>,
         (calendar, calendar_queue): (Sender<CalendarRequest>, Receiver<CalendarRequest>),
         (obsidian, obsidian_queue): (Sender<ObsidianRequest>, Receiver<ObsidianRequest>),
@@ -912,7 +917,11 @@ impl EngineThread {
                 .map_err(|error| log::error!("could not start the calendar thread: {error}"))
                 .ok()
         };
-        let obsidian_thread = {
+        // Android has no Obsidian CLI integration (ARCHITECTURE D6).
+        let obsidian_thread = if cfg!(target_os = "android") {
+            drop(obsidian_queue);
+            None
+        } else {
             let (config, events, cancel) = (config.clone(), events.clone(), cancel.clone());
             let calendar = CalendarLookup(calendar.clone());
             thread::Builder::new()
@@ -945,14 +954,16 @@ impl EngineThread {
                 .map_err(|error| log::error!("could not start the processor: {error}"))
                 .ok()
         };
-        let dictation = Dictation::start(
-            config.models.clone(),
-            dictation_store,
-            config.keep_speech_model,
-            events.clone(),
-        )
-        .map_err(|error| log::error!("could not start the dictation thread: {error}"))
-        .ok();
+        let dictation = dictation_store.and_then(|store| {
+            Dictation::start(
+                config.models.clone(),
+                store,
+                config.keep_speech_model,
+                events.clone(),
+            )
+            .map_err(|error| log::error!("could not start the dictation thread: {error}"))
+            .ok()
+        });
         let record_dictation_in_meeting =
             Arc::new(AtomicBool::new(config.record_dictation_in_meeting));
         Self {
