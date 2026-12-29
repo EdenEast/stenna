@@ -40,8 +40,6 @@ Everything is in one folder:
 - macOS: `~/Library/Application Support/stenna`
 - Linux: `~/.local/share/stenna`, or `stenna` inside `$XDG_DATA_HOME` if you set it.
 
-Stenna starts with a new folder and does not read data from Monday's old `monday` folder.
-
 Inside it:
 
 - `stenna.db`: meetings, transcripts, speakers, notes and tags.
