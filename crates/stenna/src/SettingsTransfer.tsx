@@ -281,7 +281,7 @@ function SettingsImportDialogBody({ preview, scope, onClose, onImported }: {
   const customModes = preview.customModesCount ?? 0;
 
   return (
-    <DialogContent className="dialog small transfer-dialog" data-agent-hidden="">
+    <DialogContent className="dialog small transfer-dialog">
       <DialogTitle>Import from {preview.fileName}</DialogTitle>
       <DialogDescription>
         {scope === "all" ? "Choose which sections from this file to import." : "Choose how to import from this file."}

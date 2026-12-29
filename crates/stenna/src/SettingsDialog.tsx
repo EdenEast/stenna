@@ -212,7 +212,7 @@ export function SettingsDialog({ open, setOpen, tab, setTab, overview, appearanc
     }}>
       <DialogBackdrop className="backdrop" />
       <DialogContent ref={dialog} initialFocus={() => phone ? dialog.current : focusTarget(activeTab)} tabIndex={-1}
-        className="dialog settings" data-agent-hidden=""
+        className="dialog settings"
         data-phone={phone ? (page ? "page" : "list") : undefined}>
         {/* A phone's Settings cover the recording, so it comes along. */}
         {phone && overview.recording && (

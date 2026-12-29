@@ -83,7 +83,7 @@ export function NewTagDialog({ meeting, tags, close, run }: {
   return (
     <Dialog open={meeting !== undefined} onOpenChange={(open) => { if (!open) { close(); setText(""); } }}>
       <DialogBackdrop className="backdrop" />
-      <DialogContent className="dialog small" data-agent-hidden="">
+      <DialogContent className="dialog small">
         <DialogTitle>Tag “{meeting?.title}”</DialogTitle>
         <form onSubmit={(event) => {
           event.preventDefault();

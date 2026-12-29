@@ -180,36 +180,3 @@ button.tag-chip:hover { color: var(--t); }
   padding: 14px 16px;
   line-height: 1.5;
 }
-.agent-card {
-  margin: 12px 12px 0;
-  padding: 10px 12px;
-  border-radius: var(--rc);
-  background: var(--bg2);
-  border: 1px solid var(--ln);
-}
-.agent-heading {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ac);
-}
-.agent-card p {
-  margin: 4px 0 8px;
-  font-size: 12.5px;
-  color: var(--t2);
-  line-height: 1.45;
-}
-.demo-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ac);
-  font-weight: 500;
-  font-size: 12.5px;
-}
-.demo-button:hover:not(:disabled) { text-decoration: underline; }

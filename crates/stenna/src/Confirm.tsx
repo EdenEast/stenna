@@ -20,7 +20,7 @@ export function Confirm({ open, setOpen, title, action, confirm, disabled, cance
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogBackdrop className="backdrop" />
-      <AlertDialogContent className="dialog small" data-agent-hidden="">
+      <AlertDialogContent className="dialog small">
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription render={<div className="confirm-body" />}>{children}</AlertDialogDescription>
         <div className="dialog-actions">

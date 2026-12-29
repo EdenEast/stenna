@@ -82,7 +82,6 @@ What differs from Windows:
 - `src/`: the React page. It renders the latest `Overview`, and reads the transcript and notes when the meeting shown or its `revision` changes.
 - `src/bindings.ts` is generated from `views.rs` by `cargo test` in `src-tauri`. Do not edit it.
 - The page cannot name a file: dialogs and dropped files are handled in Rust. Its content policy allows no network.
-- `src/agent.ts` is the UI SDK agent bridge. It runs inside the page, may only search and open meetings, and is connected to nothing outside. **Open best match** uses it.
 - `src/themes/`: the built-in themes. [default.css](src/themes/default.css) lists every theme variable.
 
 It is not a member of the root Cargo workspace, so building the rest of Stenna needs no Node. It has its own `Cargo.lock`, started from the root one so both build the engine with the same dependencies.
