@@ -1,12 +1,18 @@
 //! Stenna's global shortcuts, registered with the system.
 
+#[cfg(any(windows, target_os = "macos"))]
 use global_hotkey::GlobalHotKeyManager;
-use global_hotkey::hotkey::{Code, HotKey};
+#[cfg(any(windows, target_os = "macos"))]
+use global_hotkey::hotkey::Code;
 use serde::Serialize;
 #[cfg(test)]
 use ts_rs::TS;
 
-use crate::settings::{self, PerShortcut, Settings, Shortcut};
+#[cfg(any(windows, target_os = "macos", test))]
+use crate::settings::HotKey;
+#[cfg(any(windows, target_os = "macos"))]
+use crate::settings::Settings;
+use crate::settings::{self, PerShortcut, Shortcut};
 
 #[cfg(target_os = "linux")]
 pub(crate) mod desktop_entry;
@@ -73,6 +79,7 @@ pub trait Shortcuts {
 
 /// Dropping it unregisters every shortcut. On Windows it belongs to the
 /// thread that made it, which must run a message loop.
+#[cfg(any(windows, target_os = "macos"))]
 pub struct Hotkeys {
     manager: GlobalHotKeyManager,
     /// The registered keys of each shortcut, if any.
@@ -83,6 +90,7 @@ pub struct Hotkeys {
     changing: bool,
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 impl Hotkeys {
     /// Registers the shortcuts in `settings`. Also returns why each one is
     /// not registered, if it is not.
@@ -172,6 +180,7 @@ impl Hotkeys {
     }
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 impl Shortcuts for Hotkeys {
     fn set(&mut self, which: Shortcut, text: &str) -> Result<(), String> {
         match self.set_all(&[(which, text)]).get(which).clone() {
@@ -210,6 +219,7 @@ impl Shortcuts for Hotkeys {
 /// before new ones are registered, so swaps and chains succeed. If the system
 /// refuses one, all go back and the rest are tried again without it, so none
 /// ends up with the keys a refused one still needs.
+#[cfg(any(windows, target_os = "macos", test))]
 pub(crate) fn apply_shortcut_batch(
     keys: &mut PerShortcut<Option<HotKey>>,
     is_held: impl Fn(Shortcut) -> bool,
@@ -277,6 +287,7 @@ pub(crate) fn apply_shortcut_batch(
 
 /// Drops the changes that would give two shortcuts the same keys. Dropping
 /// one keeps its old keys, which another may want, so it starts over then.
+#[cfg(any(windows, target_os = "macos", test))]
 fn reject_duplicates(
     keys: &PerShortcut<Option<HotKey>>,
     wanted: &mut Vec<(Shortcut, HotKey)>,

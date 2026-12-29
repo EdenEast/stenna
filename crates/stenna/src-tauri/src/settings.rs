@@ -10,10 +10,12 @@ use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+#[cfg(any(windows, target_os = "macos"))]
 use std::str::FromStr;
 use std::time::Duration;
 
-use global_hotkey::hotkey::HotKey;
+#[cfg(any(windows, target_os = "macos"))]
+pub use global_hotkey::hotkey::HotKey;
 use stenna_core::calendar::{CalendarSource, url_host};
 use stenna_core::capture::cpal::CpalSource;
 use stenna_core::models::SpeechModel;
@@ -835,18 +837,108 @@ pub fn calendar_links_path(data_root: &Path) -> PathBuf {
     data_root.join("calendar-links.json")
 }
 
+/// Parsed global shortcut on platforms that do not link `global-hotkey`
+/// (Wayland Linux uses the XDG portal; Android has no global shortcuts).
+#[cfg(not(any(windows, target_os = "macos")))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HotKey {
+    mods: u8,
+    key: u16,
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+impl HotKey {
+    const CTRL: u8 = 1;
+    const ALT: u8 = 2;
+    const SHIFT: u8 = 4;
+    const SUPER: u8 = 8;
+
+    fn parse_key(part: &str) -> Option<u16> {
+        let upper = part.to_ascii_uppercase();
+        if let [b] = upper.as_bytes()
+            && (b.is_ascii_uppercase() || b.is_ascii_digit())
+        {
+            return Some(u16::from(*b));
+        }
+        if let Some(num) = upper.strip_prefix('F')
+            && let Ok(n) = num.parse::<u16>()
+            && (1..=24).contains(&n)
+        {
+            return Some(0x100 + n);
+        }
+        Some(match upper.as_str() {
+            "SPACE" => 0x200,
+            "ESCAPE" | "ESC" => 0x201,
+            "ENTER" | "RETURN" => 0x202,
+            "TAB" => 0x203,
+            "BACKSPACE" => 0x204,
+            "DELETE" | "DEL" => 0x205,
+            "INSERT" | "INS" => 0x206,
+            "HOME" => 0x207,
+            "END" => 0x208,
+            "PAGEUP" => 0x209,
+            "PAGEDOWN" => 0x20A,
+            "UP" | "ARROWUP" => 0x20B,
+            "DOWN" | "ARROWDOWN" => 0x20C,
+            "LEFT" | "ARROWLEFT" => 0x20D,
+            "RIGHT" | "ARROWRIGHT" => 0x20E,
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+impl std::fmt::Display for HotKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "HotKey({:#x}, {:#x})", self.mods, self.key)
+    }
+}
+
 /// Parses a shortcut such as "Ctrl+Alt+R" for registration.
+#[cfg(any(windows, target_os = "macos"))]
 pub fn parse_hotkey(text: &str) -> Result<HotKey, String> {
     HotKey::from_str(text).map_err(|error| error.to_string())
+}
+
+/// Parses a shortcut such as "Ctrl+Alt+R" without linking `global-hotkey`.
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn parse_hotkey(text: &str) -> Result<HotKey, String> {
+    let mut mods = 0u8;
+    let mut key = None;
+    for part in text.split('+').map(str::trim) {
+        if part.is_empty() {
+            return Err(format!("invalid shortcut: {text}"));
+        }
+        match part.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => mods |= HotKey::CTRL,
+            "alt" | "option" => mods |= HotKey::ALT,
+            "shift" => mods |= HotKey::SHIFT,
+            "super" | "meta" | "cmd" | "command" | "win" => mods |= HotKey::SUPER,
+            _ => {
+                if key.is_some() {
+                    return Err(format!("invalid shortcut: {text}"));
+                }
+                key = Some(HotKey::parse_key(part).ok_or_else(|| format!("unknown key: {part}"))?);
+            }
+        }
+    }
+    let key = key.ok_or_else(|| format!("missing key in shortcut: {text}"))?;
+    Ok(HotKey { mods, key })
 }
 
 /// Validates that `text` is a usable global shortcut (includes Ctrl, Alt, or
 /// Super so a bare key or Shift+key cannot steal normal typing, per D17).
 pub fn validate_shortcut(text: &str) -> Result<HotKey, String> {
-    use global_hotkey::hotkey::Modifiers;
     let key = parse_hotkey(text)?;
-    let required = Modifiers::CONTROL | Modifiers::ALT | Modifiers::META;
-    if !key.mods.intersects(required) {
+    #[cfg(any(windows, target_os = "macos"))]
+    let has_required = {
+        use global_hotkey::hotkey::Modifiers;
+        key.mods
+            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META)
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let has_required = (key.mods & (HotKey::CTRL | HotKey::ALT | HotKey::SUPER)) != 0;
+    if !has_required {
         return Err("shortcut must include Ctrl, Alt or the Windows key".into());
     }
     Ok(key)
