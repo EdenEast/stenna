@@ -73,6 +73,7 @@ jobs:
               - crates/core/**
               - crates/stenna/src-tauri/**
               - crates/stenna/src/bindings.ts
+              - Cargo.toml
               - rust-toolchain.toml
               - .cargo/**
             page:

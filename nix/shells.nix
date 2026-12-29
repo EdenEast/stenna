@@ -49,7 +49,7 @@
             pkgs.cargo-zigbuild
             pkgs.zig
           ];
-          inherit (default) LD_LIBRARY_PATH STENNA_KDOTOOL;
+          inherit (default) LD_LIBRARY_PATH STENNA_KDOTOOL CMAKE_GENERATOR;
         };
 
       # The desktop shell plus the Android SDK, NDK and emulator. Build
