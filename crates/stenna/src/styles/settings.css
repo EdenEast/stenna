@@ -121,65 +121,6 @@
   margin-top: 6px;
   max-width: 68ch;
 }
-.choices { margin-top: 16px; display: grid; gap: 8px; }
-.choice {
-  position: relative;
-  padding: 12px 14px;
-  border-radius: var(--r-card);
-  border: 1px solid var(--line);
-  background: var(--surface);
-}
-.choice:hover { border-color: var(--line-2); }
-.choice:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.choice-head {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 12px;
-  cursor: pointer;
-}
-.choice.on {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-.choice input[type="radio"] {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.radio {
-  margin-top: 2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 1.5px solid var(--ink-3);
-  flex: none;
-}
-.choice.on .radio { border: 5px solid var(--accent); }
-.choice strong { display: block; font-size: 14px; font-weight: 580; color: var(--ink); }
-.choice .dest {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 2px 0 3px;
-  font-size: 13px;
-  font-weight: 560;
-  color: var(--ink);
-}
-.choice small { display: block; font-size: 13px; color: var(--ink-3); }
-/* Lines up with the text, past the 18px radio and its 12px gap. */
-.choice-extra {
-  margin: 10px 0 0 30px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.choice-extra select { height: 32px; min-width: min(190px, 100%); max-width: 100%; }
-.field .choice-extra { margin-left: 0; }
 .ollama-url-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .provider-field .ollama-url-form { margin-top: 10px; }
 .ollama-url-form input { flex: 1 1 220px; min-width: 0; height: 34px; font-size: 13.5px; }
