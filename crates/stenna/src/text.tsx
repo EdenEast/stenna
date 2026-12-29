@@ -95,23 +95,6 @@ export function displayName(name: string) {
   return name === "Me" ? "You" : name;
 }
 
-/** Plain-English speaker list ("You, Priya and Jonas"). */
-export function speakerSummary(names: readonly string[], isLive = false) {
-  const clean = names.map(displayName);
-  if (clean.length === 0) return isLive ? "Waiting for voices" : "No speakers";
-  if (isLive) {
-    const hasMe = clean.includes("You");
-    const others = clean.length - (hasMe ? 1 : 0);
-    if (hasMe && others === 0) return "You so far";
-    if (hasMe) return `You and ${others} ${others === 1 ? "other" : "others"} so far`;
-    return `${clean.length} ${clean.length === 1 ? "speaker" : "speakers"} so far`;
-  }
-  if (clean.length === 1) return clean[0];
-  if (clean.length === 2) return `${clean[0]} and ${clean[1]}`;
-  if (clean.length <= 4) return `${clean.slice(0, -1).join(", ")} and ${clean[clean.length - 1]}`;
-  return `${clean.slice(0, 3).join(", ")} and ${clean.length - 3} more`;
-}
-
 /** Where a meeting is, unless it is simply ready. A ready meeting may be having part of its processing done again. */
 export function stateLabel(meeting: MeetingItem, processing: readonly Processing[], redoing: readonly Redoing[] = []) {
   const again = redoing.find((r) => r.meeting === meeting.id);
@@ -160,11 +143,6 @@ export function speechModel(models: Models) {
   return found;
 }
 
-/** Same key, same voice. */
-export function voiceKey(voice: LineVoice) {
-  return voice.kind === "me" ? "me" : `speaker-${voice.speaker ?? "unknown"}`;
-}
-
 /** CSS colour token for a speaker in Ledger: `--sp0` is You, `--sp1`..`--sp5` for remote speakers, `--unk` for Others. */
 export function speakerColor(voice: LineVoice, speakers: readonly Speaker[]) {
   if (voice.kind === "me") return "var(--sp0)";
@@ -186,21 +164,6 @@ export function speakerColorById(speakerId: number, speakers: readonly Speaker[]
 export function speakerNameColor(voice: LineVoice, speakers: readonly Speaker[]): string | undefined {
   const color = speakerColor(voice, speakers);
   return color === "var(--unk)" ? undefined : color;
-}
-
-const tones = ["lilac", "sand", "sky", "rose", "olive"];
-
-export function tone(voice: LineVoice, speakers: readonly Speaker[]) {
-  if (voice.kind === "me") return "mint";
-  const index = speakers.findIndex(({ id }) => id === voice.speaker);
-  return index < 0 ? "plain" : tones[index % tones.length];
-}
-
-/** "PN" for "Priya Nair", "S1" for "Speaker 1", "ME" for "Me". */
-export function initials(name: string) {
-  const words = name.split(/\s+/).filter(Boolean);
-  const letters = words.length > 1 ? words.slice(0, 2).map((word) => word[0]).join("") : name.slice(0, 2);
-  return letters.toUpperCase();
 }
 
 /** Whether this is a Mac, which has other keys and its own words for them. */
