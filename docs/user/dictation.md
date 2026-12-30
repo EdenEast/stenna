@@ -34,7 +34,7 @@ A mode decides how your words are written. The app you are typing in picks the m
 - **Everyday** covers every app until you add other modes.
 - Add a mode on the **Dictation** screen, such as Chat for Slack or Email for Outlook.
 - A mode can type your exact words, tidy them in a style, or follow your own instructions.
-- Each mode has its own voice model and language model. Choose them in the mode, under **Models**. A voice model can be **Same as meetings**.
+- Each mode has its own voice model and language model. Choose them in the mode, under **Models**. Until you choose a voice model, the mode uses the one for new meetings.
 
 To change mode while you talk, press `Ctrl+Alt+S`. Press it again to move down the list. The whole dictation is written in the mode you end on.
 
