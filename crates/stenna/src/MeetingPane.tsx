@@ -156,7 +156,9 @@ export function MeetingPane({
     return () => { readTo.set(meeting.id, element.scrollTop); };
   }, [meeting.id]);
 
-  const canWriteNotes = !isLive && meeting.state.kind === "ready" && lines.some((line) => !line.dictation);
+  // A summary being written cites the lines a redo would replace.
+  const canRedoLines = overview.models.ready && !writingNotes;
+  const canWriteNotes = !isLive && meeting.state.kind === "ready" && !busy && lines.some((line) => !line.dictation);
   const { view } = panels;
   const transcriptHidden = !view.shown.includes("transcript");
 
@@ -472,7 +474,7 @@ export function MeetingPane({
         {!isLive && meeting.state.kind === "ready" && (
           <div className="transcript-model">
             <span>{detail.speechModel !== null ? speechName(overview.models, detail.speechModel) : "Voice model not recorded"}</span>
-            <button type="button" className="btn ghost sm" disabled={busy || picking !== undefined}
+            <button type="button" className="btn ghost sm" disabled={busy || writingNotes || picking !== undefined}
               onClick={() => setAsking("transcript")}>Transcribe again…</button>
           </div>
         )}
@@ -504,7 +506,7 @@ export function MeetingPane({
         )}
 
         {picking && (
-          <PickBar picking={picking} count={picked.length} from={pickedFirst?.at}
+          <PickBar picking={picking} count={picked.length} from={pickedFirst?.at} ready={canRedoLines && !busy}
             setToEnd={(toEnd) => setPicking({ ...picking, toEnd })}
             cancel={() => setPicking(undefined)} confirm={redoPicked} />
         )}
@@ -608,9 +610,9 @@ export function MeetingPane({
                 <MenuItem value="mark">{lineMenuMarked ? "Remove moment" : "Mark moment"}</MenuItem>
                 <MenuItem value="edit">Edit text</MenuItem>
                 <MenuSeparator />
-                <MenuItem value="again" disabled={!overview.models.ready}>Transcribe this line again</MenuItem>
-                <MenuItem value="from-here" disabled={!overview.models.ready}>Transcribe from here…</MenuItem>
-                <MenuItem value="speakers-from-here" disabled={!overview.models.ready}>
+                <MenuItem value="again" disabled={!canRedoLines}>Transcribe this line again</MenuItem>
+                <MenuItem value="from-here" disabled={!canRedoLines}>Transcribe from here…</MenuItem>
+                <MenuItem value="speakers-from-here" disabled={!canRedoLines}>
                   Detect speakers from here…
                 </MenuItem>
               </MenuContent>
@@ -689,12 +691,14 @@ export function MeetingPane({
 type Picking = { redo: Redo; first?: number; last?: number; toEnd?: boolean };
 
 /** Says which lines are chosen to do again, with "To the end" and the buttons that act on them. */
-function PickBar({ picking, count, from, setToEnd, cancel, confirm }: {
+function PickBar({ picking, count, from, ready, setToEnd, cancel, confirm }: {
   picking: Picking;
   /** How many lines are chosen. */
   count: number;
   /** When the first chosen line starts. */
   from: number | undefined;
+  /** The transcript is free to be done again. */
+  ready: boolean;
   setToEnd: (toEnd: boolean) => void;
   cancel: () => void;
   confirm: () => void;
@@ -717,7 +721,7 @@ function PickBar({ picking, count, from, setToEnd, cancel, confirm }: {
         To the end
       </label>
       <button type="button" className="btn" onClick={cancel}>Cancel</button>
-      <button type="button" className="btn primary" disabled={from === undefined} onClick={confirm}>
+      <button type="button" className="btn primary" disabled={from === undefined || !ready} onClick={confirm}>
         {speakers ? "Detect speakers" : "Transcribe again"}
       </button>
     </div>

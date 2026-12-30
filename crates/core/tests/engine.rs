@@ -514,8 +514,10 @@ fn invalid_commands_are_rejected_and_shutdown_closes_events() {
     };
     engine.send(Command::StartRecording).unwrap();
     assert_eq!(
-        until(&events, |e| matches!(e, Event::Error(_))).pop(),
-        Some(Event::Error(EngineError::AlreadyRecording { meeting }))
+        until(&events, |e| matches!(e, Event::StartFailed(_))).pop(),
+        Some(Event::StartFailed(EngineError::AlreadyRecording {
+            meeting
+        }))
     );
     engine.send(Command::DeleteMeeting(meeting)).unwrap();
     assert!(matches!(
@@ -613,7 +615,7 @@ fn recording_and_importing_need_the_models() {
     engine.send(Command::StartRecording).unwrap();
     assert_eq!(
         until(&events, |_| true),
-        [Event::Error(EngineError::ModelsMissing)]
+        [Event::StartFailed(EngineError::ModelsMissing)]
     );
     engine
         .send(Command::ImportFile(setup.system.clone()))
@@ -642,7 +644,7 @@ fn a_capture_that_cannot_start_leaves_no_meeting() {
     engine.send(Command::StartRecording).unwrap();
     let seen = until(&events, |_| true);
     assert!(
-        matches!(&seen[..], [Event::Error(EngineError::Capture(_))]),
+        matches!(&seen[..], [Event::StartFailed(EngineError::Capture(_))]),
         "{seen:?}"
     );
     assert_eq!(engine.store().meetings().unwrap(), []);
@@ -1978,6 +1980,73 @@ fn a_cancel_still_wins_when_the_app_quits_right_after() {
     );
 }
 
+/// Imports a file whose speakers cannot be found, which leaves its meeting
+/// `Failed`.
+fn failed_import(setup: &Setup) -> (PathBuf, MeetingId, Engine, Receiver<Event>) {
+    let file = setup.dir.path().join("call.wav");
+    wav(&file, 48_000, 1, &[(1.0, 0.0), (1.0, 0.5), (1.0, 0.0)]);
+    let models = FakeModels::default();
+    models.diarizer_failures.store(1, Ordering::Relaxed);
+    let (engine, events) = Engine::start(config(setup, models)).unwrap();
+    engine.send(Command::ImportFile(file.clone())).unwrap();
+    let seen = until(&events, import_ended);
+    assert!(
+        matches!(seen.last(), Some(Event::MeetingFailed { .. })),
+        "{seen:#?}"
+    );
+    (file, imported(&seen), engine, events)
+}
+
+#[test]
+fn retrying_an_import_replaces_its_failed_meeting() {
+    let setup = setup();
+    let (file, replaces, engine, events) = failed_import(&setup);
+    engine
+        .send(Command::RetryImport { file, replaces })
+        .unwrap();
+    let seen = until(&events, import_ended);
+    assert_eq!(
+        seen.first(),
+        Some(&Event::MeetingDeleted { meeting: replaces })
+    );
+    assert!(
+        matches!(seen.last(), Some(Event::MeetingReady { .. })),
+        "{seen:#?}"
+    );
+    assert_eq!(engine.store().meetings().unwrap().len(), 1);
+    engine.shutdown().unwrap();
+}
+
+#[test]
+fn retrying_an_import_keeps_a_meeting_it_cannot_or_need_not_replace() {
+    let setup = setup();
+    let (file, replaces, engine, events) = failed_import(&setup);
+    let retry = |file| {
+        engine
+            .send(Command::RetryImport { file, replaces })
+            .unwrap();
+    };
+    // Its file has gone, so the meeting is all there is.
+    retry(setup.dir.path().join("moved.wav"));
+    until(&events, |e| matches!(e, Event::ImportFailed { .. }));
+    engine.send(Command::ProcessMeeting(replaces)).unwrap();
+    until(&events, ready(replaces));
+    retry(file);
+    assert!(matches!(
+        until(&events, |e| matches!(e, Event::Error(_))).pop(),
+        Some(Event::Error(EngineError::NotAllowed(_)))
+    ));
+    let kept: Vec<_> = engine
+        .store()
+        .meetings()
+        .unwrap()
+        .iter()
+        .map(|meeting| meeting.id)
+        .collect();
+    assert_eq!(kept, [replaces]);
+    engine.shutdown().unwrap();
+}
+
 #[test]
 fn a_file_that_is_not_audio_fails_and_leaves_nothing() {
     let setup = setup();
@@ -2201,6 +2270,88 @@ fn automatic_notes_from_a_local_provider_are_written_once_the_meeting_is_ready()
         "{seen:?}"
     );
     assert_eq!(engine.store().notes(meeting).unwrap().unwrap(), rewritten);
+    engine.shutdown().unwrap();
+}
+
+#[test]
+fn a_transcript_is_not_replaced_while_its_notes_are_written() {
+    let setup = setup();
+    square_wav(&setup.mic, 1, &[(1.0, 0.0), (2.0, 0.3), (1.0, 0.0)]);
+    square_wav(&setup.system, 2, &[(2.0, 0.0), (2.0, 0.5), (1.0, 0.0)]);
+    let ollama = FakeOllama::answering(|body| {
+        thread::sleep(Duration::from_millis(500));
+        let request: serde_json::Value = serde_json::from_str(body).unwrap();
+        let key = request["format"]["required"][0].as_str().unwrap();
+        format!(r#"{{"{key}":[{{"text":"They counted.","sources":[1]}}]}}"#)
+    });
+    let (engine, events) = Engine::start(config(&setup, FakeModels::default())).unwrap();
+    let (meeting, _) = record(&engine, &events);
+    let before = engine.store().transcript(meeting).unwrap();
+
+    engine
+        .send(write_notes(meeting, ollama.provider()))
+        .unwrap();
+    engine
+        .send(Command::Redo {
+            meeting,
+            redo: Redo::Transcript,
+            part: None,
+            speech: None,
+        })
+        .unwrap();
+    // Nor deleted: the next recording could get its id, then its notes.
+    engine.send(Command::DeleteMeeting(meeting)).unwrap();
+    let seen = until(&events, |e| matches!(e, Event::NotesReady { .. }));
+    let refused = seen
+        .iter()
+        .filter(|e| matches!(e, Event::Error(EngineError::NotAllowed(_))))
+        .count();
+    assert_eq!(refused, 2, "{seen:?}");
+    assert_eq!(engine.store().transcript(meeting).unwrap(), before);
+
+    // Once they are written, it can be.
+    let seen = redo(&engine, &events, meeting, Redo::Transcript, None);
+    assert!(
+        matches!(seen.last(), Some(Event::Redone { .. })),
+        "{seen:?}"
+    );
+    engine.shutdown().unwrap();
+}
+
+#[test]
+fn notes_are_not_written_from_a_transcript_being_replaced() {
+    let setup = setup();
+    square_wav(&setup.mic, 1, &[(1.0, 0.0), (2.0, 0.3), (1.0, 0.0)]);
+    square_wav(&setup.system, 2, &[(2.0, 0.0), (2.0, 0.5), (1.0, 0.0)]);
+    let ollama = FakeOllama::start();
+    let models = FakeModels {
+        transcribe_delay: Duration::from_millis(300),
+        ..FakeModels::default()
+    };
+    let (engine, events) = Engine::start(config(&setup, models)).unwrap();
+    let (meeting, _) = record(&engine, &events);
+    engine
+        .send(Command::Redo {
+            meeting,
+            redo: Redo::Transcript,
+            part: None,
+            speech: None,
+        })
+        .unwrap();
+    engine
+        .send(write_notes(meeting, ollama.provider()))
+        .unwrap();
+    let seen = until(&events, |e| matches!(e, Event::Redone { .. }));
+    assert!(
+        seen.iter().any(|e| matches!(e, Event::NotesFailed { .. })),
+        "{seen:?}"
+    );
+    assert_eq!(engine.store().notes(meeting).unwrap(), None);
+
+    engine
+        .send(write_notes(meeting, ollama.provider()))
+        .unwrap();
+    until(&events, |e| matches!(e, Event::NotesReady { .. }));
     engine.shutdown().unwrap();
 }
 

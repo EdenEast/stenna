@@ -148,6 +148,8 @@ pub struct Recording {
     #[cfg_attr(test, ts(type = "number"))]
     pub meeting: u64,
     pub paused: bool,
+    /// Stop was pressed, and the devices are still closing.
+    pub stopping: bool,
     /// Time recorded when this was sent, pauses excluded.
     #[cfg_attr(test, ts(type = "number"))]
     pub recorded: u64,
@@ -1511,13 +1513,14 @@ impl Overview {
                     count: u32::try_from(*count).unwrap_or(u32::MAX),
                 })
                 .collect(),
-            starting: state.starting,
-            recording: state.recording.as_ref().map(|live| Recording {
+            starting: state.is_starting(),
+            recording: state.live().map(|live| Recording {
                 meeting: live.meeting.get(),
                 paused: live.is_paused(),
+                stopping: state.is_stopping(),
                 recorded: ms(live.recorded()),
                 remind: state.settings().consent_reminder && !live.reminder_dismissed,
-                calendar_event_id: state.calendar.recording_event.clone(),
+                calendar_event_id: live.event.clone(),
             }),
             processing: state
                 .processing

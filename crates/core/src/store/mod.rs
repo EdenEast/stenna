@@ -983,10 +983,14 @@ impl Store {
             .execute("DELETE FROM meetings WHERE id = ?1", params![meeting])?;
         found(changed, "meeting")?;
         let dir = self.data_dir.meeting_audio(meeting);
-        match std::fs::remove_dir_all(&dir) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
-            _ => Ok(()),
+        // The meeting has gone either way, and callers must hear so: its id
+        // may be used again. The next start removes what is left.
+        if let Err(error) = std::fs::remove_dir_all(&dir)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            log::warn!("could not remove {}: {error}", dir.display());
         }
+        Ok(())
     }
 
     /// Removes audio folders whose meeting no longer exists, left behind

@@ -1540,3 +1540,23 @@ fn words_are_joined_as_their_language_is_written() {
     assert_eq!(joined(&["今日", "は", "晴れ。"]), "今日は晴れ。");
     assert_eq!(joined(&["用", "Stenna", "开会"]), "用 Stenna 开会");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_meeting_is_deleted_even_if_its_audio_cannot_be() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, data, store) = open();
+    let id = store.create_meeting(at(1)).unwrap();
+    let audio = data.meeting_audio(id);
+    std::fs::create_dir_all(&audio).unwrap();
+    std::fs::write(audio.join("mic.opus"), b"audio").unwrap();
+    let allow = |mode| {
+        std::fs::set_permissions(&audio, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o500);
+    let deleted = store.delete_meeting(id);
+    allow(0o700);
+    deleted.unwrap();
+    assert_eq!(store.meeting(id).unwrap(), None);
+    assert_eq!(store.remove_orphan_audio().unwrap(), 1);
+}

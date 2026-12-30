@@ -58,6 +58,8 @@ To transcribe the whole meeting again, choose **Transcribe again…** above the 
 
 Transcribing a line or a stretch again uses the voice model for new meetings.
 
+While Stenna writes the meeting's summary, you cannot transcribe again, find speakers again or delete the meeting. Wait until it has finished. You can still edit lines.
+
 For names and terms the model always gets wrong, use [Words](dictation.md#words-and-snippets). They fix meetings and dictation.
 
 ### Listen back

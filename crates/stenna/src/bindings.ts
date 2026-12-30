@@ -783,6 +783,10 @@ export type Recipient = "thisDevice" | "anotherComputer" | "anthropic" | "openAi
 
 export type Recording = { meeting: number, paused: boolean, 
 /**
+ * Stop was pressed, and the devices are still closing.
+ */
+stopping: boolean, 
+/**
  * Time recorded when this was sent, pauses excluded.
  */
 recorded: number, 

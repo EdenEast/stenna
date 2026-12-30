@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use stenna_core::capture::Notice;
 use stenna_core::dictation::{DictationError, DictationEvent};
-use stenna_core::meeting::{MeetingId, SegmentId, SpeakerId, Voice};
+use stenna_core::meeting::{MeetingId, MeetingState, SegmentId, SpeakerId, Voice};
 use stenna_core::models::{Pack, Progress, SpeechModel};
 use stenna_core::notes::templates::Template;
 use stenna_core::obsidian::{ObsidianError, ObsidianEvent, Subject};
@@ -57,16 +57,19 @@ pub struct Live {
     paused_at: Option<Duration>,
     /// The user has seen the consent reminder and closed it (#18).
     pub reminder_dismissed: bool,
+    /// The calendar event it was started from.
+    pub event: Option<String>,
 }
 
 impl Live {
-    fn new(meeting: MeetingId) -> Self {
+    fn new(meeting: MeetingId, event: Option<String>) -> Self {
         Self {
             meeting,
             since: Instant::now(),
             paused_for: Duration::ZERO,
             paused_at: None,
             reminder_dismissed: false,
+            event,
         }
     }
 
@@ -81,6 +84,24 @@ impl Live {
         self.paused_at
             .unwrap_or_else(|| self.since.elapsed().saturating_sub(self.paused_for))
     }
+}
+
+/// How far a recording has got, from asking for it until the engine says it
+/// has stopped.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub enum RecordingPhase {
+    #[default]
+    Idle,
+    /// The chime is playing, or the engine is opening the devices. Ends when
+    /// the recording starts or the start fails.
+    Starting {
+        /// The calendar event it is started from.
+        event: Option<String>,
+    },
+    /// Recording, or paused.
+    Live(Live),
+    /// The engine was asked to stop, and is still closing the devices.
+    Stopping(Live),
 }
 
 /// Where the player is in a meeting.
@@ -195,10 +216,6 @@ pub struct CalendarState {
     pub updated_at: Option<SystemTime>,
     /// Last feed read/fetch/parse error (never includes the URL).
     pub feed_error: Option<String>,
-    /// Calendar event id for a recording that is currently starting up.
-    pub pending_event: Option<String>,
-    /// Calendar event id linked to the active recording, if started from the calendar.
-    pub recording_event: Option<String>,
     /// Grows when a recording or an Obsidian note may have joined an event,
     /// so the schedule reads which ones did again.
     pub links_seq: u64,
@@ -228,10 +245,7 @@ pub enum WelcomeLaunch {
 #[derive(Debug)]
 pub struct AppState {
     pub models: ModelState,
-    /// A start is on its way: the chime is playing, or the engine is
-    /// opening the devices. Ends when the recording starts or fails.
-    pub starting: bool,
-    pub recording: Option<Live>,
+    pub recording: RecordingPhase,
     /// The last meeting recorded in this session, kept on screen while it
     /// processes.
     pub last: Option<MeetingId>,
@@ -311,8 +325,7 @@ impl AppState {
                 installed,
                 ..ModelState::default()
             },
-            starting: false,
-            recording: None,
+            recording: RecordingPhase::Idle,
             last: None,
             processing: Vec::new(),
             redoing: Vec::new(),
@@ -414,7 +427,7 @@ impl AppState {
             Selection::None => None,
             Selection::Meeting(id) if self.library.contains(id) => Some(id),
             Selection::Meeting(_) | Selection::Auto => {
-                [self.recording.as_ref().map(|live| live.meeting), self.last]
+                [self.live().map(|live| live.meeting), self.last]
                     .into_iter()
                     .flatten()
                     .find(|&id| self.library.contains(id))
@@ -441,11 +454,7 @@ impl AppState {
         at: Option<Duration>,
         playing: bool,
     ) -> Result<Playhead, String> {
-        if self.shown() != Some(meeting)
-            || self
-                .recording
-                .as_ref()
-                .is_some_and(|live| live.meeting == meeting)
+        if self.shown() != Some(meeting) || self.live().is_some_and(|live| live.meeting == meeting)
         {
             return Err("examples are available in the recorded meeting on screen".into());
         }
@@ -484,12 +493,28 @@ impl AppState {
         })
     }
 
+    /// The recording in progress, until the engine says it has stopped.
+    pub fn live(&self) -> Option<&Live> {
+        match &self.recording {
+            RecordingPhase::Live(live) | RecordingPhase::Stopping(live) => Some(live),
+            RecordingPhase::Idle | RecordingPhase::Starting { .. } => None,
+        }
+    }
+
+    pub fn is_starting(&self) -> bool {
+        matches!(self.recording, RecordingPhase::Starting { .. })
+    }
+
     pub fn is_recording(&self) -> bool {
-        self.recording.is_some()
+        self.live().is_some()
+    }
+
+    pub fn is_stopping(&self) -> bool {
+        matches!(self.recording, RecordingPhase::Stopping(_))
     }
 
     pub fn is_paused(&self) -> bool {
-        self.recording.as_ref().is_some_and(Live::is_paused)
+        self.live().is_some_and(Live::is_paused)
     }
 
     pub fn problem(&mut self, text: String) {
@@ -529,17 +554,13 @@ impl AppState {
         ) {
             self.calendar.links_seq = self.calendar.links_seq.wrapping_add(1);
         }
-        // A start that failed comes back as an error.
-        if matches!(event, Event::RecordingStarted { .. } | Event::Error(_)) {
-            self.starting = false;
-            if matches!(event, Event::Error(_)) {
-                self.calendar.pending_event = None;
-            }
-        }
         match event {
             Event::RecordingStarted { meeting } => {
-                self.recording = Some(Live::new(*meeting));
-                self.calendar.recording_event = self.calendar.pending_event.take();
+                let event = match std::mem::take(&mut self.recording) {
+                    RecordingPhase::Starting { event } => event,
+                    _ => None,
+                };
+                self.recording = RecordingPhase::Live(Live::new(*meeting, event));
                 self.notice = None;
                 // Show the live transcript.
                 self.library.selection = Selection::Auto;
@@ -579,9 +600,9 @@ impl AppState {
                 });
             }
             Event::RecordingStopped { meeting } => {
-                if let Some(live) = self.recording.take_if(|l| l.meeting == *meeting) {
-                    self.last = Some(live.meeting);
-                    self.calendar.recording_event = None;
+                if self.live().is_some_and(|live| live.meeting == *meeting) {
+                    self.recording = RecordingPhase::Idle;
+                    self.last = Some(*meeting);
                 }
                 self.set_progress(*meeting, 0.0);
                 reaction.reload = true;
@@ -652,6 +673,11 @@ impl AppState {
                 self.notes_failure.take_if(|(id, _)| id == meeting);
                 self.import_result
                     .take_if(|(_, outcome)| *outcome == ImportOutcome::Ready(*meeting));
+                // The next meeting may get this id, and a retry must not
+                // replace that one.
+                if let Some((import, _)) = &mut self.import_result {
+                    import.meeting.take_if(|id| id == meeting);
+                }
                 reaction.reload = true;
             }
             Event::Importing { file, progress } => {
@@ -766,7 +792,7 @@ impl AppState {
                     event,
                     DictationEvent::Transcribing | DictationEvent::Cancelled
                 );
-                let quiet = self.starting || self.is_recording();
+                let quiet = self.is_starting() || self.is_recording();
                 reaction.chime =
                     (closed && self.preferences.settings().chimes && !quiet).then_some(Chime::Stop);
             }
@@ -777,7 +803,10 @@ impl AppState {
                 self.models.failed = Some((*pack, why.clone()));
                 reaction.show_window = true;
             }
-            Event::Error(error) => {
+            Event::StartFailed(error) | Event::Error(error) => {
+                if matches!(event, Event::StartFailed(_)) && self.is_starting() {
+                    self.recording = RecordingPhase::Idle;
+                }
                 // The files went missing since Stenna started.
                 if *error == EngineError::ModelsMissing {
                     let speech = Pack::Speech(self.preferences.settings().speech_model());
@@ -792,7 +821,23 @@ impl AppState {
         {
             self.problem(format!("could not read meetings: {error}"));
         }
+        if let Event::MeetingChanged { .. } | Event::MeetingReady { .. } = event {
+            self.forget_recovered_import();
+        }
         reaction
+    }
+
+    /// Drops a failed import once its meeting has been processed another
+    /// way, so nothing offers to replace that meeting.
+    fn forget_recovered_import(&mut self) {
+        let meetings = &self.library.meetings;
+        self.import_result.take_if(|(import, outcome)| {
+            matches!(outcome, ImportOutcome::Failed(_))
+                && meetings.iter().any(|meeting| {
+                    Some(meeting.id) == import.meeting
+                        && !matches!(meeting.state, MeetingState::Failed { .. })
+                })
+        });
     }
 
     /// Marks the meeting busy as soon as a request is queued.
@@ -821,27 +866,26 @@ impl AppState {
 
     /// Claim a failed import once, replacing only the unfinished meeting it
     /// owns. Repeated clicks cannot queue duplicate imports.
-    pub fn retry_import(&mut self) -> Vec<Command> {
+    pub fn retry_import(&mut self) -> Option<Command> {
         if self.is_importing() {
-            return Vec::new();
+            return None;
         }
-        let Some((import, _)) = self
+        let (Import { file, meeting, .. }, _) = self
             .import_result
-            .take_if(|(_, outcome)| matches!(outcome, ImportOutcome::Failed(_)))
-        else {
-            return Vec::new();
-        };
-        let mut commands = Vec::new();
-        if let Some(meeting) = import.meeting {
-            commands.push(Command::DeleteMeeting(meeting));
-        }
-        commands.push(Command::ImportFile(import.file));
-        commands
+            .take_if(|(_, outcome)| matches!(outcome, ImportOutcome::Failed(_)))?;
+        Some(match meeting {
+            Some(replaces) => Command::RetryImport { file, replaces },
+            None => Command::ImportFile(file),
+        })
     }
 
     /// The meeting being recorded, if it is `meeting`.
     fn live_mut(&mut self, meeting: MeetingId) -> Option<&mut Live> {
-        self.recording.as_mut().filter(|l| l.meeting == meeting)
+        match &mut self.recording {
+            RecordingPhase::Live(live) | RecordingPhase::Stopping(live) => Some(live),
+            RecordingPhase::Idle | RecordingPhase::Starting { .. } => None,
+        }
+        .filter(|live| live.meeting == meeting)
     }
 
     fn set_progress(&mut self, meeting: MeetingId, progress: f32) {
@@ -871,9 +915,9 @@ impl AppState {
     /// Claims the start of a recording. `None` while one is starting or
     /// recording, so a second press does nothing: it would play a chime
     /// into the recording, then fail. `sound` is false where no device may
-    /// play.
-    pub fn begin_start(&mut self, sound: bool) -> Option<Start> {
-        if self.starting || self.is_recording() {
+    /// play. `event` is the calendar event it is started from.
+    pub fn begin_start(&mut self, sound: bool, event: Option<String>) -> Option<Start> {
+        if self.is_starting() || self.is_recording() {
             log::info!("already recording or starting");
             return None;
         }
@@ -881,15 +925,31 @@ impl AppState {
             log::info!("not recording: Stenna is restarting to update");
             return None;
         }
-        self.starting = true;
+        self.recording = RecordingPhase::Starting { event };
         // A start that is bound to fail must not sound like one that worked.
         let chime = sound && self.preferences.settings().chimes && self.models_ready();
         Some(if chime { Start::AfterChime } else { Start::Now })
     }
 
+    /// Claims the end of the recording. False if there is none to stop, or
+    /// it is stopping already, so a second press does nothing.
+    pub fn begin_stop(&mut self) -> bool {
+        match std::mem::take(&mut self.recording) {
+            RecordingPhase::Live(live) => {
+                self.recording = RecordingPhase::Stopping(live);
+                true
+            }
+            other => {
+                log::info!("nothing to stop, or already stopping");
+                self.recording = other;
+                false
+            }
+        }
+    }
+
     /// Closes the consent reminder for the rest of this recording.
     pub fn dismiss_reminder(&mut self) {
-        if let Some(live) = &mut self.recording {
+        if let RecordingPhase::Live(live) | RecordingPhase::Stopping(live) = &mut self.recording {
             live.reminder_dismissed = true;
         }
     }
@@ -910,7 +970,7 @@ impl AppState {
         let opens_mic = matches!(command, Command::StartDictation | Command::StartInstruction);
         let refused = if !opens_mic {
             None
-        } else if self.starting {
+        } else if self.is_starting() {
             Some(DictationError::MeetingRecording)
         } else if !self.models_ready() {
             Some(DictationError::ModelsMissing)
@@ -1204,7 +1264,7 @@ impl AppState {
     /// Listed here rather than read off [`Self::look`], so new work has to
     /// say whether it blocks a restart.
     pub fn can_restart(&self) -> bool {
-        !self.starting
+        !self.is_starting()
             && !self.is_recording()
             && !self.dictation.is_active()
             && !self.dictation.is_writing_again()
@@ -1229,7 +1289,7 @@ impl AppState {
 
     /// One line for the tray tooltip.
     pub fn summary(&self) -> String {
-        if let Some(live) = &self.recording {
+        if let Some(live) = self.live() {
             let what = if live.is_paused() {
                 "paused at"
             } else {
@@ -1472,7 +1532,7 @@ mod tests {
         assert!(state.is_paused());
         assert_eq!(state.summary(), "Stenna: paused at 0:05");
         // While paused, the time shown is where the recording stopped.
-        assert_eq!(state.recording.as_ref().unwrap().recorded(), at);
+        assert_eq!(state.live().unwrap().recorded(), at);
 
         // The engine's length is the one used.
         let paused_for = Duration::from_millis(30);
@@ -1482,7 +1542,7 @@ mod tests {
         });
         assert!(!state.is_paused());
         assert!(state.summary().starts_with("Stenna: recording "));
-        let live = state.recording.as_ref().unwrap();
+        let live = state.live().unwrap();
         let recorded = live.recorded();
         assert!(recorded <= live.since.elapsed().saturating_sub(paused_for));
     }
@@ -1490,7 +1550,7 @@ mod tests {
     #[test]
     fn errors_are_kept_and_shown() {
         let (_dir, mut state) = state(true);
-        let reaction = state.apply(&Event::Error(EngineError::Capture("no mic".into())));
+        let reaction = state.apply(&Event::StartFailed(EngineError::Capture("no mic".into())));
         assert!(reaction.show_window);
         assert_eq!(state.problems, ["could not start recording: no mic"]);
         let reaction = state.apply(&Event::MeetingFailed {
@@ -1605,24 +1665,111 @@ mod tests {
     #[test]
     fn a_second_start_does_nothing_until_the_first_has_started_or_failed() {
         let (_dir, mut state) = state(true);
-        assert_eq!(state.begin_start(true), Some(Start::Now));
+        assert_eq!(state.begin_start(true, None), Some(Start::Now));
         // The engine is still opening the devices: no second start.
-        assert_eq!(state.begin_start(true), None);
+        assert_eq!(state.begin_start(true, None), None);
         state.apply(&Event::RecordingStarted { meeting: M1 });
-        assert_eq!(state.begin_start(true), None);
+        assert_eq!(state.begin_start(true, None), None);
         state.apply(&Event::RecordingStopped { meeting: M1 });
-        assert_eq!(state.begin_start(true), Some(Start::Now));
-        state.apply(&Event::Error(EngineError::Capture("no mic".into())));
-        assert_eq!(state.begin_start(true), Some(Start::Now));
+        assert_eq!(state.begin_start(true, None), Some(Start::Now));
+        state.apply(&Event::StartFailed(EngineError::Capture("no mic".into())));
+        assert_eq!(state.begin_start(true, None), Some(Start::Now));
+    }
+
+    #[test]
+    fn an_unrelated_error_does_not_end_a_start() {
+        let (_dir, mut state) = state(true);
+        state.begin_start(true, Some("evt-1".into()));
+        state.apply(&Event::Error(EngineError::Transcription("bad".into())));
+        state.apply(&Event::Error(EngineError::Download {
+            pack: CleanupModel::S1Mini.into(),
+            why: "offline".into(),
+        }));
+        assert_eq!(state.begin_start(true, None), None);
+        state.apply(&Event::RecordingStarted { meeting: M1 });
+        assert_eq!(state.live().unwrap().event.as_deref(), Some("evt-1"));
+    }
+
+    #[test]
+    fn a_recording_is_stopped_once() {
+        let (_dir, mut state) = state(true);
+        assert!(!state.begin_stop(), "nothing is recording");
+        state.apply(&Event::RecordingStarted { meeting: M1 });
+        assert!(state.begin_stop());
+        assert!(!state.begin_stop(), "a second press does nothing");
+        // It still counts as recording until the devices have closed.
+        assert_eq!(state.look(), Look::Recording);
+        assert_eq!(state.begin_start(true, None), None);
+        state.apply(&Event::RecordingStopped { meeting: M1 });
+        assert!(!state.is_recording());
+        assert_eq!(state.begin_start(true, None), Some(Start::Now));
+    }
+
+    #[test]
+    fn retrying_an_import_whose_meeting_was_deleted_replaces_nothing() {
+        let (_dir, mut state) = state(true);
+        state.apply(&importing(0.42));
+        state.apply(&Event::Imported { meeting: M1 });
+        state.apply(&Event::MeetingFailed {
+            meeting: M1,
+            error: "speaker model failed".into(),
+        });
+        state.apply(&Event::MeetingDeleted { meeting: M1 });
+        // The next recording gets the free id, and fails too.
+        state.apply(&Event::RecordingStarted { meeting: M1 });
+        state.apply(&Event::RecordingStopped { meeting: M1 });
+        state.apply(&Event::MeetingFailed {
+            meeting: M1,
+            error: "speaker model failed".into(),
+        });
+        assert_eq!(
+            state.retry_import(),
+            Some(Command::ImportFile(Path::new("phone").join("Standup.m4a")))
+        );
+    }
+
+    #[test]
+    fn a_failed_import_is_forgotten_once_its_meeting_is_processed() {
+        use std::time::UNIX_EPOCH;
+        let (_dir, mut state) = state(true);
+        let store = state.library.store();
+        let meeting = store.create_meeting(UNIX_EPOCH).unwrap();
+        let set = |state: &AppState, to| state.library.store().set_state(meeting, &to).unwrap();
+        let ended_at = UNIX_EPOCH + Duration::from_secs(60);
+        state.apply(&importing(0.1));
+        state.apply(&Event::Imported { meeting });
+        set(
+            &state,
+            MeetingState::Failed {
+                ended_at,
+                error: "speaker model failed".into(),
+            },
+        );
+        state.apply(&Event::MeetingFailed {
+            meeting,
+            error: "speaker model failed".into(),
+        });
+        assert!(state.import_result.is_some());
+        // A failure that could not be stored is still shown.
+        set(&state, MeetingState::Processing { ended_at });
+        state.apply(&Event::ImportFailed {
+            error: "the processor stopped".into(),
+        });
+        assert!(state.import_result.is_some());
+        // "Retry processing" on the meeting itself.
+        set(&state, MeetingState::Processing { ended_at });
+        state.apply(&Event::MeetingChanged { meeting });
+        assert_eq!(state.import_result, None);
+        assert_eq!(state.retry_import(), None);
     }
 
     #[test]
     fn chimes_play_only_when_on_able_to_play_and_able_to_record() {
         let (_dir, mut state) = state(true);
         state.preferences.edit(|settings| settings.chimes = true);
-        assert_eq!(state.begin_start(false), Some(Start::Now));
-        state.apply(&Event::Error(EngineError::Capture("no mic".into())));
-        assert_eq!(state.begin_start(true), Some(Start::AfterChime));
+        assert_eq!(state.begin_start(false, None), Some(Start::Now));
+        state.apply(&Event::StartFailed(EngineError::Capture("no mic".into())));
+        assert_eq!(state.begin_start(true, None), Some(Start::AfterChime));
         state.apply(&Event::RecordingStarted { meeting: M1 });
         let stopped = state.apply(&Event::RecordingStopped { meeting: M1 });
         assert_eq!(stopped.chime, Some(Chime::Stop));
@@ -1630,7 +1777,7 @@ mod tests {
         // Without models the start fails, so it must not sound as if it worked.
         let (_dir, mut missing) = super::tests::state(false);
         missing.preferences.edit(|settings| settings.chimes = true);
-        assert_eq!(missing.begin_start(true), Some(Start::Now));
+        assert_eq!(missing.begin_start(true, None), Some(Start::Now));
 
         let (_dir, mut quiet) = super::tests::state(true);
         quiet.apply(&Event::RecordingStarted { meeting: M1 });
@@ -1672,11 +1819,11 @@ mod tests {
         assert_eq!(state.look(), Look::Recording);
 
         // While a recording is starting up, dictation is refused.
-        state.starting = true;
+        state.recording = RecordingPhase::Starting { event: None };
         assert_eq!(state.dictate(Dictation::toggle), []);
         assert_eq!(state.dictation.pill, Some(Pill::MeetingRecording));
         assert!(!state.dictation.is_active());
-        state.starting = false;
+        state.apply(&Event::RecordingStarted { meeting: M1 });
 
         // Once recording, dictation works during the meeting (#64).
         assert_eq!(state.dictate(Dictation::toggle), [Command::StartDictation]);
@@ -1982,7 +2129,7 @@ mod tests {
     fn retry_replaces_only_its_failed_import_and_only_once() {
         let (_dir, mut state) = state(true);
         state.apply(&importing(0.42));
-        assert!(state.retry_import().is_empty());
+        assert!(state.retry_import().is_none());
         state.apply(&Event::Imported { meeting: M1 });
         state.apply(&Event::MeetingFailed {
             meeting: M1,
@@ -1990,12 +2137,12 @@ mod tests {
         });
         assert_eq!(
             state.retry_import(),
-            vec![
-                Command::DeleteMeeting(M1),
-                Command::ImportFile(Path::new("phone").join("Standup.m4a")),
-            ]
+            Some(Command::RetryImport {
+                file: Path::new("phone").join("Standup.m4a"),
+                replaces: M1,
+            })
         );
-        assert!(state.retry_import().is_empty());
+        assert!(state.retry_import().is_none());
 
         state.apply(&importing(0.1));
         state.apply(&Event::ImportFailed {
@@ -2003,16 +2150,16 @@ mod tests {
         });
         assert_eq!(
             state.retry_import(),
-            vec![Command::ImportFile(Path::new("phone").join("Standup.m4a"))]
+            Some(Command::ImportFile(Path::new("phone").join("Standup.m4a")))
         );
 
         state.apply(&importing(0.1));
         state.apply(&Event::ImportCancelled);
-        assert!(state.retry_import().is_empty());
+        assert!(state.retry_import().is_none());
         state.apply(&importing(0.1));
         state.apply(&Event::Imported { meeting: M1 });
         state.apply(&Event::MeetingReady { meeting: M1 });
-        assert!(state.retry_import().is_empty());
+        assert!(state.retry_import().is_none());
     }
 
     #[test]
@@ -2069,14 +2216,14 @@ mod tests {
 
         // The recording's event shows while it records. Which meetings
         // belong to an event is stored with the meeting (core store tests).
-        state.calendar.pending_event = Some("evt-1@1000".into());
+        state.begin_start(true, Some("evt-1@1000".into()));
         state.apply(&Event::RecordingStarted { meeting: M1 });
         assert_eq!(
-            state.calendar.recording_event.as_deref(),
+            state.live().and_then(|live| live.event.as_deref()),
             Some("evt-1@1000")
         );
         state.apply(&Event::RecordingStopped { meeting: M1 });
-        assert_eq!(state.calendar.recording_event, None);
+        assert_eq!(state.live(), None);
     }
 
     #[test]
@@ -2155,14 +2302,13 @@ mod tests {
         state.update.status = ready.clone();
         assert!(state.can_restart());
 
-        state.starting = true;
+        state.recording = RecordingPhase::Starting { event: None };
         assert!(!state.can_restart(), "a recording is starting");
-        state.starting = false;
 
-        state.recording = Some(Live::new(M1));
+        state.recording = RecordingPhase::Live(Live::new(M1, None));
         assert_eq!(state.begin_install(), None, "a meeting is recording");
         assert_eq!(state.update.status, ready, "the update waits, ready");
-        state.recording = None;
+        state.recording = RecordingPhase::Idle;
 
         state.dictate(Dictation::toggle);
         assert!(!state.can_restart(), "the user is dictating");
@@ -2174,7 +2320,11 @@ mod tests {
 
         assert_eq!(state.begin_install().as_deref(), Some("0.2.0"));
         assert!(!state.can_restart(), "one install at a time");
-        assert_eq!(state.begin_start(true), None, "no recording starts now");
+        assert_eq!(
+            state.begin_start(true, None),
+            None,
+            "no recording starts now"
+        );
         assert_eq!(state.dictate(Dictation::toggle), []);
         assert!(!state.dictation.is_active());
     }

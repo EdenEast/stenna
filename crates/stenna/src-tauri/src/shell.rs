@@ -365,10 +365,17 @@ impl Shell {
 
     /// Queues a command. Its outcome arrives as an engine event.
     pub fn send(&self, command: Command) {
-        if command == Command::StartRecording {
-            self.start_recording_inner(None, None);
-        } else {
-            self.send_now(command);
+        match command {
+            Command::StartRecording => self.start_recording_inner(None, None),
+            Command::StopRecording => {
+                if self.change(AppState::begin_stop) {
+                    self.send_now(command);
+                }
+            }
+            // Pressed just after Stop: too late to change the recording.
+            Command::PauseRecording | Command::ResumeRecording | Command::MarkMoment
+                if self.read(AppState::is_stopping) => {}
+            _ => self.send_now(command),
         }
     }
 
@@ -449,33 +456,29 @@ impl Shell {
     /// so that start also runs on its own thread.
     fn start_recording_inner(&self, title: Option<String>, event_id: Option<String>) {
         let sound = !self.replaying;
-        let Some(start) = self.change(|state| {
-            let start = state.begin_start(sound)?;
-            state.calendar.pending_event = event_id;
-            Some(start)
-        }) else {
+        let Some(start) = self.change(|state| state.begin_start(sound, event_id.clone())) else {
             return;
         };
         let chime = start == Start::AfterChime;
         if !chime && cfg!(desktop) {
-            return self.start_capture(title);
+            return self.start_capture(title, event_id);
         }
         let output = self.read(|state| state.settings().output.clone());
         let app = self.app.clone();
-        let title_fallback = title.clone();
+        let fallback = (title.clone(), event_id.clone());
         let spawned = thread::Builder::new().name("start".into()).spawn(move || {
             if chime && let Err(error) = Chime::Start.play(output.as_deref()) {
                 log::warn!("could not play the start chime: {error}");
             }
-            app.state::<Self>().start_capture(title);
+            app.state::<Self>().start_capture(title, event_id);
         });
         if let Err(error) = spawned {
             log::warn!("could not start the recording's thread: {error}");
-            self.start_capture(title_fallback);
+            self.start_capture(fallback.0, fallback.1);
         }
     }
 
-    fn start_capture(&self, title: Option<String>) {
+    fn start_capture(&self, title: Option<String>, event: Option<String>) {
         // A meeting playing would be recorded as the computer's audio.
         self.stop_playback();
         self.stop_mic_test(None);
@@ -486,7 +489,6 @@ impl Shell {
         }
         // Started from the calendar: the meeting is stored with its event,
         // so it joins the event's Obsidian note and shows on the schedule.
-        let event = self.read(|state| state.calendar.pending_event.clone());
         let command = match (title, event) {
             (Some(title), Some(event)) if !title.trim().is_empty() => {
                 Command::StartRecordingForEvent { title, event }
@@ -693,8 +695,8 @@ impl Shell {
         // A start that failed leaves the look as it was, so the notification
         // never hears of it; the Bluetooth mic it turned on is released here.
         #[cfg(mobile)]
-        if matches!(event, Event::Error(_))
-            && self.read(|state| !state.is_recording() && !state.starting)
+        if matches!(event, Event::StartFailed(_))
+            && self.read(|state| !state.is_recording() && !state.is_starting())
         {
             self.app.state::<Recorder>().release_mic();
         }
@@ -1875,7 +1877,7 @@ impl Shell {
     /// is using the mic.
     #[cfg(mobile)]
     fn release_test_mic(&self) {
-        if self.read(|state| !state.is_recording() && !state.starting) {
+        if self.read(|state| !state.is_recording() && !state.is_starting()) {
             self.app.state::<Recorder>().release_mic();
         }
     }

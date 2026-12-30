@@ -318,7 +318,7 @@ fn record(data_dir: &DataDir, speech: SpeechModel, args: &[&str]) -> Result {
     engine.send(Command::StartRecording)?;
     let meeting = match events.recv()? {
         Event::RecordingStarted { meeting } => meeting,
-        Event::Error(error) => return Err(error.into()),
+        Event::StartFailed(error) => return Err(error.into()),
         other => return Err(format!("unexpected event {other:?}").into()),
     };
     eprintln!(

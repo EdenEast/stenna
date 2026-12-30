@@ -58,9 +58,12 @@ export function Library({
   const [naming, setNaming] = useState<number>();
   const [deleting, setDeleting] = useState<MeetingItem>();
   const menuMeeting = overview.meetings.find(({ id }) => id === menuFor);
-  // As the meeting's own menu: not while it records, processes or is transcribed again.
-  const deletable = menuMeeting !== undefined && menuMeeting.state.kind !== "recording"
-    && menuMeeting.state.kind !== "processing" && !overview.redoing.some((r) => r.meeting === menuMeeting.id);
+  // As the meeting's own menu: not while it records, processes, is transcribed again or has its summary written.
+  const canDelete = (id: number | undefined) => {
+    const kind = overview.meetings.find((meeting) => meeting.id === id)?.state.kind;
+    return id !== undefined && kind !== undefined && kind !== "recording" && kind !== "processing"
+      && !overview.redoing.some((r) => r.meeting === id) && !overview.writingNotes.includes(id);
+  };
 
   // Group meetings by date bucket when not searching.
   const grouped = new Map<DateBucket, Result[]>();
@@ -183,12 +186,12 @@ export function Library({
             {overview.tags.length > 0 && <MenuSeparator />}
             <MenuItem value="new-tag">New tag…</MenuItem>
             <MenuSeparator />
-            <MenuItem value="delete" disabled={!deletable} destructive>Delete meeting…</MenuItem>
+            <MenuItem value="delete" disabled={!canDelete(menuFor)} destructive>Delete meeting…</MenuItem>
           </MenuContent>
         </Menu>
 
         <Confirm open={deleting !== undefined} setOpen={(open) => { if (!open) setDeleting(undefined); }}
-          title={`Delete “${deleting?.title ?? ""}”?`} action="Delete meeting"
+          title={`Delete “${deleting?.title ?? ""}”?`} action="Delete meeting" disabled={!canDelete(deleting?.id)}
           confirm={() => { if (deleting) run(api.deleteMeeting(deleting.id)); }}>
           Its transcript and audio are removed from this device. This cannot be undone.
         </Confirm>

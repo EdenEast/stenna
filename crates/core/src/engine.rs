@@ -54,6 +54,7 @@ use crate::calendar::{
 };
 use crate::capture::cpal::CpalSource;
 use crate::capture::{self, Capture, CaptureSource, Feed, Notice, Sinks};
+use crate::claims::{Claim, Claims, Task};
 use crate::clock::MeetingClock;
 use crate::data_dir::DataDir;
 use crate::dictation::{
@@ -223,7 +224,8 @@ pub enum Command {
     /// Transcribes a `Ready` meeting again with `speech`, or the speech
     /// model in use when `None`, or finds its speakers again: all of it
     /// (`part` is `None`), or the lines within `part`, on the meeting clock.
-    /// Speaker names are kept, and the meeting stays `Ready`. Its outcome
+    /// Speaker names are kept, and the meeting stays `Ready`. Refused while
+    /// the meeting's notes are being written, or were asked for. Its outcome
     /// arrives as [`Event::Redone`] or [`Event::RedoFailed`].
     Redo {
         meeting: MeetingId,
@@ -284,7 +286,8 @@ pub enum Command {
         segment: SegmentId,
         speaker: SpeakerId,
     },
-    /// Deletes the meeting's transcript and audio.
+    /// Deletes the meeting's transcript and audio. Refused while its notes
+    /// are being written or its transcript is being done again.
     DeleteMeeting(MeetingId),
     /// Captures from these devices from now on. A recording in progress
     /// moves to them at once, with a moment of silence while they open; a
@@ -293,6 +296,14 @@ pub enum Command {
     /// Makes a meeting from an audio file (#16): WAV, MP3, M4A/AAC, FLAC,
     /// Ogg Vorbis or Opus. One import runs at a time.
     ImportFile(PathBuf),
+    /// Imports `file` again in place of the `Failed` meeting an earlier
+    /// import of it left. Refused, keeping the meeting, if it has been
+    /// processed since. Also kept if `file` cannot be opened, when the
+    /// import fails.
+    RetryImport {
+        file: PathBuf,
+        replaces: MeetingId,
+    },
     /// Stops the running import and removes what it made. Does nothing if
     /// no import is running.
     CancelImport,
@@ -307,7 +318,8 @@ pub enum Command {
     /// Writes the meeting's block into its Obsidian note, making the note
     /// if it has none, and opens it. Ends in one `NoteOpened` or `Failed`.
     SendToObsidian(MeetingId),
-    /// Writes, or rewrites, a `Ready` meeting's notes with `provider`.
+    /// Writes, or rewrites, a `Ready` meeting's notes with `provider`. Fails
+    /// while the transcript is being done again.
     WriteNotes {
         meeting: MeetingId,
         template: TemplateId,
@@ -368,6 +380,8 @@ pub enum Event {
     RecordingStarted {
         meeting: MeetingId,
     },
+    /// A start was refused or failed. No other failure ends a start.
+    StartFailed(EngineError),
     /// A live transcript line, already stored.
     Segment(Segment),
     /// A capture problem or change. Recording continues.
@@ -788,6 +802,7 @@ enum Work {
         part: Option<Span>,
         /// The speech model: the one asked for, or the setting when queued.
         speech: SpeechModel,
+        claim: Claim,
     },
 }
 
@@ -826,6 +841,8 @@ struct EngineThread {
     obsidian_thread: Option<JoinHandle<()>>,
     /// `None` if its thread could not start.
     dictation: Option<Dictation>,
+    /// Keeps notes, redos and deletes of one meeting apart.
+    claims: Claims,
     /// Stops the latest rewrite.
     rewrite: Option<Arc<AtomicBool>>,
     /// Shared with the active recording's mic track worker (#64).
@@ -853,7 +870,7 @@ enum NotesRequest {
     /// Write notes this way from now on.
     Use(NotesSetup),
     /// The user asked for this meeting's notes.
-    Write(MeetingId, TemplateId, Provider),
+    Write(MeetingId, TemplateId, Provider, Claim),
     /// The meeting just became ready: write its notes if the setup says to.
     Ready(MeetingId),
 }
@@ -898,13 +915,16 @@ impl EngineThread {
         (obsidian, obsidian_queue): (Sender<ObsidianRequest>, Receiver<ObsidianRequest>),
     ) -> Self {
         let cancel = Arc::new(AtomicBool::new(false));
+        let claims = Claims::default();
         let (notes, notes_queue) = mpsc::channel();
         let notes_thread = {
             let (config, events, cancel) = (config.clone(), events.clone(), cancel.clone());
-            let obsidian = obsidian.clone();
+            let (obsidian, claims) = (obsidian.clone(), claims.clone());
             thread::Builder::new()
                 .name("stenna-notes".into())
-                .spawn(move || run_notes(&config, &notes_queue, &events, &cancel, &obsidian))
+                .spawn(move || {
+                    run_notes(&config, &notes_queue, &events, &cancel, &obsidian, &claims);
+                })
                 .map_err(|error| log::error!("could not start the notes thread: {error}"))
                 .ok()
         };
@@ -983,6 +1003,7 @@ impl EngineThread {
             obsidian: Some(obsidian),
             obsidian_thread,
             dictation,
+            claims,
             rewrite: None,
             record_dictation_in_meeting,
         }
@@ -1075,10 +1096,17 @@ impl EngineThread {
     #[expect(clippy::too_many_lines, reason = "one short arm per command")]
     fn handle(&mut self, command: Command) -> Result<(), EngineError> {
         match command {
-            Command::StartRecording => self.start(None, None),
-            Command::StartRecordingTitled(title) => self.start(Some(&title), None),
+            Command::StartRecording => {
+                self.start_or_say_why(None, None);
+                Ok(())
+            }
+            Command::StartRecordingTitled(title) => {
+                self.start_or_say_why(Some(&title), None);
+                Ok(())
+            }
             Command::StartRecordingForEvent { title, event } => {
-                self.start(Some(&title), Some(&event))
+                self.start_or_say_why(Some(&title), Some(&event));
+                Ok(())
             }
             Command::StopRecording => self.stop(),
             Command::PauseRecording => self.pause(),
@@ -1166,7 +1194,8 @@ impl EngineThread {
                 self.config.capture = Arc::new(devices);
                 self.switch_devices()
             }
-            Command::ImportFile(file) => self.import(file),
+            Command::ImportFile(file) => self.import(file, None),
+            Command::RetryImport { file, replaces } => self.import(file, Some(replaces)),
             Command::CancelImport => {
                 if let Some(run) = self.import.as_ref().filter(|run| run.control.is_busy()) {
                     run.control.cancel();
@@ -1194,7 +1223,7 @@ impl EngineThread {
                 template,
                 provider,
             } => {
-                self.ask_notes(NotesRequest::Write(meeting, template, provider));
+                self.write_notes(meeting, template, provider);
                 Ok(())
             }
             Command::MyNotesTyped(meeting) => {
@@ -1382,12 +1411,16 @@ impl EngineThread {
         }
     }
 
-    fn ask_notes(&self, request: NotesRequest) {
-        if let Some(notes) = &self.notes
-            && notes.send(request).is_err()
-        {
+    /// False if there is no notes thread to ask.
+    fn ask_notes(&self, request: NotesRequest) -> bool {
+        let asked = self
+            .notes
+            .as_ref()
+            .is_some_and(|notes| notes.send(request).is_ok());
+        if !asked {
             log::error!("the notes thread has stopped");
         }
+        asked
     }
 
     fn ask_calendar(&self, request: CalendarRequest) {
@@ -1395,6 +1428,47 @@ impl EngineThread {
             && calendar.send(request).is_err()
         {
             log::error!("the calendar thread has stopped");
+        }
+    }
+
+    /// Claims the meeting's transcript, or says why it has to wait.
+    fn claim(&self, meeting: MeetingId, task: Task) -> Result<Claim, EngineError> {
+        self.claims.claim(meeting, task).map_err(|holder| {
+            let doing = match holder {
+                Task::Notes => "the meeting's summary is being written",
+                Task::Redo => "the meeting's transcript is being updated",
+                Task::Delete => "the meeting is being deleted",
+            };
+            EngineError::NotAllowed(format!("{doing}; try again when it has finished"))
+        })
+    }
+
+    /// Asks the notes thread for a meeting's notes.
+    fn write_notes(&self, meeting: MeetingId, template: TemplateId, provider: Provider) {
+        let Ok(claim) = self.claims.claim(meeting, Task::Notes) else {
+            return self.emit(notes_refused(meeting));
+        };
+        // Checked now, as a deleted meeting's id may be used again before
+        // the notes thread gets to it.
+        if !matches!(self.store.meeting(meeting), Ok(Some(found)) if matches!(found.state, MeetingState::Ready { .. }))
+        {
+            return self.emit(Event::NotesFailed {
+                meeting,
+                error: NotesError::NotReady.to_string(),
+            });
+        }
+        if !self.ask_notes(NotesRequest::Write(meeting, template, provider, claim)) {
+            self.emit(Event::NotesFailed {
+                meeting,
+                error: "Stenna could not start writing. Restart it and try again.".into(),
+            });
+        }
+    }
+
+    fn start_or_say_why(&mut self, title: Option<&str>, event: Option<&str>) {
+        if let Err(error) = self.start(title, event) {
+            log::warn!("{error}");
+            self.emit(Event::StartFailed(error));
         }
     }
 
@@ -1778,6 +1852,7 @@ impl EngineThread {
         if !self.config.models.missing(Pack::Speech(speech)).is_empty() {
             return Err(EngineError::ModelsMissing);
         }
+        let claim = self.claim(meeting, Task::Redo)?;
         // It may wait behind another meeting before any progress is sent.
         self.emit(Event::Redoing {
             meeting,
@@ -1789,6 +1864,7 @@ impl EngineThread {
             redo,
             part,
             speech,
+            claim,
         });
         Ok(())
     }
@@ -1830,12 +1906,14 @@ impl EngineThread {
                 "a meeting cannot be deleted while it is recording or processing".into(),
             ));
         }
+        let _claim = self.claim(meeting, Task::Delete)?;
         self.store.delete_meeting(meeting)?;
         self.emit(Event::MeetingDeleted { meeting });
         Ok(())
     }
 
-    fn import(&mut self, file: PathBuf) -> Result<(), EngineError> {
+    /// Imports `file`, first deleting the failed meeting it `replaces`.
+    fn import(&mut self, file: PathBuf, replaces: Option<MeetingId>) -> Result<(), EngineError> {
         if self
             .import
             .as_ref()
@@ -1851,6 +1929,23 @@ impl EngineThread {
         }
         if !self.missing_models().is_empty() {
             return Err(EngineError::ModelsMissing);
+        }
+        if let Some(meeting) = replaces
+            && let Some(found) = self.store.meeting(meeting)?
+        {
+            if !matches!(found.state, MeetingState::Failed { .. }) {
+                return Err(EngineError::NotAllowed(
+                    "this import's meeting has been processed since, so it was kept".into(),
+                ));
+            }
+            // If the file has gone, the meeting holds the only transcript.
+            // The import then fails and says why.
+            // Checked before opening: opening a pipe would wait for a writer.
+            let readable = std::fs::metadata(&file).is_ok_and(|found| found.is_file())
+                && std::fs::File::open(&file).is_ok();
+            if readable {
+                self.delete(meeting)?;
+            }
         }
         let control = import::Control::new();
         let (config, events, jobs) = (self.config.clone(), self.events.clone(), self.jobs.clone());
@@ -2011,7 +2106,13 @@ fn run_processor(
                             );
                         }
                     }
-                    Work::Redo { meeting, redo, .. } => {
+                    Work::Redo {
+                        meeting,
+                        redo,
+                        claim,
+                        ..
+                    } => {
+                        drop(claim);
                         let _ = events.send(Event::RedoFailed {
                             meeting,
                             redo,
@@ -2033,6 +2134,7 @@ fn run_processor(
                 redo,
                 part,
                 speech,
+                claim,
             } => {
                 // Shutting down: nothing has changed, so nothing is lost.
                 if cancel.load(Ordering::Relaxed) {
@@ -2058,6 +2160,8 @@ fn run_processor(
                         }
                     },
                 );
+                // Before the outcome, which lets the user ask for more.
+                drop(claim);
                 match result {
                     Ok(()) => {
                         log::info!("did {redo:?} again for meeting {meeting}");
@@ -2124,6 +2228,14 @@ fn process_job(
     }
 }
 
+/// Notes were asked for while the lines they would cite are being replaced.
+fn notes_refused(meeting: MeetingId) -> Event {
+    Event::NotesFailed {
+        meeting,
+        error: "The transcript is being updated. Try again when it has finished.".into(),
+    }
+}
+
 /// The notes thread: writes notes one meeting at a time, with the setup
 /// chosen last and the template's prompt as it is now.
 fn run_notes(
@@ -2132,11 +2244,12 @@ fn run_notes(
     events: &SyncSender<Event>,
     cancel: &AtomicBool,
     obsidian: &Sender<ObsidianRequest>,
+    claims: &Claims,
 ) {
     let mut setup = config.notes.clone();
     let store = Store::open(&config.data_dir).map_err(|error| error.to_string());
     for request in queue {
-        let (meeting, template, chosen_provider) = match request {
+        let (meeting, template, chosen_provider, claim) = match request {
             NotesRequest::Use(chosen) => {
                 setup = chosen;
                 continue;
@@ -2149,9 +2262,15 @@ fn run_notes(
                 if !(setup.automatic && local) {
                     continue;
                 }
-                (meeting, setup.template, setup.provider.clone())
+                let Ok(claim) = claims.claim(meeting, Task::Notes) else {
+                    let _ = events.send(notes_refused(meeting));
+                    continue;
+                };
+                (meeting, setup.template, setup.provider.clone(), claim)
             }
-            NotesRequest::Write(meeting, template, provider) => (meeting, template, Some(provider)),
+            NotesRequest::Write(meeting, template, provider, claim) => {
+                (meeting, template, Some(provider), claim)
+            }
         };
         if cancel.load(Ordering::Relaxed) {
             continue;
@@ -2170,6 +2289,8 @@ fn run_notes(
                 })
             }
         };
+        // Before the outcome, which lets the user ask for more.
+        drop(claim);
         if result.is_ok() {
             let _ = obsidian.send(ObsidianRequest::Changed(meeting));
         }

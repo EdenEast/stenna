@@ -15,7 +15,7 @@ export function LiveTimer({ recording, className }: { recording: Recording; clas
   const [tick, setTick] = useState({ recording, elapsed: 0 });
   const elapsed = tick.recording === recording ? tick.elapsed : 0;
   useEffect(() => {
-    if (recording.paused) return;
+    if (recording.paused || recording.stopping) return;
     const since = performance.now();
     const timer = window.setInterval(() => setTick({ recording, elapsed: performance.now() - since }), 250);
     return () => window.clearInterval(timer);
@@ -25,23 +25,23 @@ export function LiveTimer({ recording, className }: { recording: Recording; clas
 
 /** Mark moment, Pause or Resume, then Stop. Stop is outlined: filled red only means "recording now". */
 function RecordingControls({ recording, run, iconSize }: { recording: Recording; run: Run; iconSize: number }) {
-  const { paused } = recording;
+  const { paused, stopping } = recording;
   return (
     <>
-      <button type="button" className="btn mark-btn" aria-label="Mark moment" title="Mark moment"
+      <button type="button" className="btn mark-btn" aria-label="Mark moment" title="Mark moment" disabled={stopping}
         onClick={() => run(api.markMoment())}>
         <Bookmark size={iconSize} aria-hidden="true" />
         <span className="mark-label">Mark<span className="more"> moment</span></span>
       </button>
-      <button type="button" className={paused ? "btn primary" : "btn"}
+      <button type="button" className={paused ? "btn primary" : "btn"} disabled={stopping}
         onClick={() => run(paused ? api.resumeRecording() : api.pauseRecording())}>
         {paused
           ? <Play size={iconSize} fill="currentColor" aria-hidden="true" />
           : <Pause size={iconSize} aria-hidden="true" />}
         {paused ? "Resume" : "Pause"}
       </button>
-      <button type="button" className="btn" onClick={() => run(api.stopRecording())}>
-        <span className="stop-sq" aria-hidden="true" /> Stop
+      <button type="button" className="btn" disabled={stopping} onClick={() => run(api.stopRecording())}>
+        <span className="stop-sq" aria-hidden="true" /> {stopping ? "Stopping…" : "Stop"}
       </button>
     </>
   );

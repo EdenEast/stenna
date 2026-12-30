@@ -33,8 +33,10 @@ export function MeetingHeader({
   const { meeting, speakers } = detail;
   const { models } = overview;
   const busy = overview.redoing.some((r) => r.meeting === meeting.id);
-  const deletable = meeting.state.kind !== "recording" && meeting.state.kind !== "processing" && !busy;
-  const canRedo = meeting.state.kind === "ready" && !busy && overview.models.ready;
+  // A summary being written cites the lines a redo or delete would remove.
+  const writingNotes = overview.writingNotes.includes(meeting.id);
+  const deletable = meeting.state.kind !== "recording" && meeting.state.kind !== "processing" && !busy && !writingNotes;
+  const canRedo = meeting.state.kind === "ready" && !busy && !writingNotes && overview.models.ready;
   // Picked for this meeting only, starting from the meetings' own.
   const [voice, setVoice] = useState<SpeechModel>(models.inUse);
   const voiceReady = models.speech.some(({ id, installed }) => id === voice && installed);
@@ -217,7 +219,7 @@ export function MeetingHeader({
         the name. Lines you moved to another speaker by hand may move back.
       </Confirm>
 
-      <Confirm open={deleting} setOpen={setDeleting} title={`Delete “${meeting.title}”?`} action="Delete meeting"
+      <Confirm open={deleting} setOpen={setDeleting} title={`Delete “${meeting.title}”?`} action="Delete meeting" disabled={!deletable}
         confirm={() => run(api.deleteMeeting(meeting.id))}>
         Its transcript and audio are removed from this device. This cannot be undone.
       </Confirm>
