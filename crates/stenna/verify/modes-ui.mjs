@@ -167,11 +167,11 @@ try {
   await shot(page, "editor", { fullPage: true });
 
   /* ---------- models ---------- */
-  // The same two buttons as New meeting. A mode may follow the meetings' voice model.
-  await main.getByRole("button", { name: "Voice model: Same as meetings · Parakeet Ultra" }).click();
+  // The same two buttons as New meeting. A mode with no voice model of its own shows the meetings' one.
+  await main.getByRole("button", { name: "Voice model: Parakeet Ultra" }).click();
   const voices = main.getByRole("list", { name: "Voice models" }).getByRole("button");
   assert.deepEqual((await voices.allInnerTexts()).map((text) => text.split("\n")[0]),
-    ["Same as meetings · Parakeet Ultra", "Parakeet Ultra", "Cohere Transcribe 2", "Manage voice models"]);
+    ["Parakeet Ultra", "Cohere Transcribe 2", "Manage voice models"]);
   await voices.filter({ hasText: "Cohere Transcribe 2" }).click();
   assert.equal((await lastChange(page)).mode.voice, "cohere-v2");
   await main.getByRole("button", { name: "Voice model: Cohere Transcribe 2" }).waitFor();

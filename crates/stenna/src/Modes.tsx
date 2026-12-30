@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Cloud, Download, Lock, Plus, TriangleExclama
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { AppPicker, appKey } from "./AppPicker";
-import type { CleanupModelInfo, CleanupStyle, DictationMode, LanguageModel, ModeInfo, Overview, Pack, Runner, SettingChange, SpeechModel, Way } from "./bindings";
+import type { CleanupModelInfo, CleanupStyle, DictationMode, LanguageModel, ModeInfo, Overview, Pack, Runner, SettingChange, Way } from "./bindings";
 import { Confirm } from "./Confirm";
 import { ModelPair } from "./ModelPair";
 import { accounts, keepsCopyNotice, languageName, readinessText, useHarnesses } from "./providers";
@@ -316,7 +316,8 @@ function ModeEditor({ initial, overview, run, back, leave }: {
       <section>
         <h2>Models</h2>
         <ModelPair models={models} run={run}
-          voice={{ value: draft.voice as SpeechModel | null, sameAsMeetings: true, choose: (voice: SpeechModel | null) => edit({ voice }) }}
+          // A mode nobody has picked a voice model for uses the meetings' one.
+          voice={{ value: draft.voice ?? models.inUse, choose: (voice) => edit({ voice }) }}
           language={{
             value: language,
             unused: way === "exact" ? "Not used for exact words" : undefined,

@@ -16,11 +16,6 @@ type Run = (request: Promise<unknown>) => void;
 export type VoiceChoice = {
   value: SpeechModel;
   choose: (voice: SpeechModel) => void;
-} | {
-  /** `null` uses the meetings' voice model, and follows it when it changes. */
-  value: SpeechModel | null;
-  choose: (voice: SpeechModel | null) => void;
-  sameAsMeetings: true;
 };
 
 export type LanguageChoice = {
@@ -50,8 +45,7 @@ export function ModelPair({ models, voice, language, run, children }: {
   const chosen = language?.value ?? null;
   const { list: known } = useHarnesses(chosen !== null && chosen.runsOn !== "device" && chosen.runsOn !== "ollama");
   const speechName = (id: SpeechModel) => models.speech.find((model) => model.id === id)?.name ?? id;
-  const meetings = speechName(models.inUse);
-  const voiceLabel = voice && (voice.value === null ? `Same as meetings · ${meetings}` : speechName(voice.value));
+  const voiceLabel = voice && speechName(voice.value);
   const languageLabel = language && (language.unused ?? (chosen === null ? "Off" : languageName(chosen, models.cleanup, known)));
   const toggle = (which: "voice" | "language") => setOpen(open === which ? undefined : which);
 
@@ -77,10 +71,6 @@ export function ModelPair({ models, voice, language, run, children }: {
         <div className="picker" role="group" aria-label="Choose a voice model">
           <div className="picker-models">
             <ul aria-label="Voice models">
-              {"sameAsMeetings" in voice && (
-                <VoiceRow name={`Same as meetings · ${meetings}`} on={voice.value === null}
-                  pick={() => { voice.choose(null); setOpen(undefined); }} />
-              )}
               {models.speech.filter(({ id, installed }) => installed || id === voice.value).map(({ id, name, languages }) => (
                 <VoiceRow key={id} name={name} tag={languages} on={voice.value === id}
                   pick={() => { voice.choose(id); setOpen(undefined); }} />
