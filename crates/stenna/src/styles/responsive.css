@@ -11,6 +11,9 @@
   .mh-actions { gap: 0; margin: -4px -8px 0 0; }
   /* Copy is also in Meeting actions. */
   .copy-button { display: none; }
+  .mh-prov { gap: 6px 10px; }
+  .mh-prov-action { margin-left: 0; min-height: 44px; padding: 0 12px; }
+  .outcomes-grid { grid-template-columns: minmax(0, 1fr); }
   .spks .who-field, .spks .ask .btn { height: 44px; }
   /* 44px touch targets for links without extra space in the layout. */
   .spks .link-btn { display: inline-block; padding: 12px 0; margin: -12px 0; line-height: 20px; }

@@ -1,7 +1,7 @@
-import { Check, Copy, Play, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Check, CheckCircle2, Copy, ListTodo, Play, RefreshCw, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { api } from "./api";
-import type { Detail, Hit, LanguageModel, Overview, Speaker, Term } from "./bindings";
+import type { Detail, Hit, LanguageModel, MeetingNotes as MeetingNotesData, NotesSection, Overview, Speaker, Term } from "./bindings";
 import { ModelPair } from "./ModelPair";
 import { notesReady, notesRecipient, notesRunners } from "./notes";
 import { accounts, isAccount, keepsCopyNotice, runnerName } from "./providers";
@@ -76,7 +76,15 @@ export function MeetingNotes({
         </p>
       )}
       {notes ? (
-        <SummaryView notes={notes} speakers={detail.speakers} terms={terms} lineById={lineById} currentId={currentId} playing={playing} openSource={openSource} />
+        <StructuredNotes
+          notes={notes}
+          speakers={detail.speakers}
+          terms={terms}
+          lineById={lineById}
+          currentId={currentId}
+          playing={playing}
+          openSource={openSource}
+        />
       ) : !writing && (
         <p className="notes-empty">
           {meeting.state.kind === "processing"
@@ -196,5 +204,152 @@ export function Matches({ hits, speakers, lineById, active, otherMatchCount, ope
         </div>
       )}
     </>
+  );
+}
+
+type OutcomeKind = "decisions" | "actions" | "section";
+type OutcomeEntry = { section: NotesSection; kind: OutcomeKind };
+
+function isDecisionHeading(heading: string) {
+  return /\bdecision/i.test(heading);
+}
+
+function isActionSection(section: NotesSection) {
+  return section.tasks || /\b(next steps?|action items?|follow[- ]?ups?|to[- ]?dos?|tasks?)\b/i.test(section.heading);
+}
+
+/** Splits summary sections into an optional narrative lead, up to two Key Outcomes cards, and any remaining sections. */
+function partitionSections(sections: readonly NotesSection[]): {
+  narrative: NotesSection | null;
+  outcomes: OutcomeEntry[];
+  remaining: NotesSection[];
+} {
+  const summaryIndex = sections.findIndex((s) => s.heading.trim().toLowerCase() === "summary" && !s.tasks);
+  const narrative = summaryIndex >= 0 ? sections[summaryIndex] : null;
+  const candidates = sections
+    .map((section, index) => ({ section, index }))
+    .filter(({ index }) => index !== summaryIndex);
+
+  const decision = candidates.find(({ section }) => isDecisionHeading(section.heading));
+  const action = candidates.find(({ section, index }) => index !== decision?.index && isActionSection(section));
+
+  const picked: { section: NotesSection; index: number; kind: OutcomeKind }[] = [];
+  if (decision) picked.push({ ...decision, kind: "decisions" });
+  if (action) picked.push({ ...action, kind: "actions" });
+
+  for (const candidate of candidates) {
+    if (picked.length >= 2) break;
+    if (picked.some((p) => p.index === candidate.index)) continue;
+    picked.push({
+      ...candidate,
+      kind: isActionSection(candidate.section) ? "actions" : isDecisionHeading(candidate.section.heading) ? "decisions" : "section",
+    });
+  }
+
+  const pickedSet = new Set(picked.map((p) => p.index));
+  const remaining = candidates.filter(({ index }) => !pickedSet.has(index)).map(({ section }) => section);
+
+  return {
+    narrative,
+    outcomes: picked.map(({ section, kind }) => ({ section, kind })),
+    remaining,
+  };
+}
+
+/**
+ * Outcome-first summary layout: narrative lead above a 2-column Outcomes Grid.
+ * Uses SummaryView inside each block so Live Preview Markdown and citations stay consistent.
+ */
+function StructuredNotes({ notes, speakers, terms, lineById, currentId, playing, openSource }: {
+  notes: MeetingNotesData;
+  speakers: readonly Speaker[];
+  terms: readonly Term[];
+  lineById: ReadonlyMap<number, Line>;
+  currentId: number | undefined;
+  playing: boolean;
+  openSource: (segment: number) => void;
+}) {
+  const { narrative, outcomes, remaining } = useMemo(() => partitionSections(notes.sections), [notes.sections]);
+  const narrativeNotes = useMemo(() => (narrative ? { ...notes, sections: [narrative] } : null), [notes, narrative]);
+  const remainingNotes = useMemo(() => (remaining.length > 0 ? { ...notes, sections: remaining } : null), [notes, remaining]);
+
+  if (!narrativeNotes && outcomes.length === 0) {
+    return (
+      <SummaryView
+        notes={notes}
+        speakers={speakers}
+        terms={terms}
+        lineById={lineById}
+        currentId={currentId}
+        playing={playing}
+        openSource={openSource}
+      />
+    );
+  }
+
+  return (
+    <div className="structured-notes summary-view">
+      {narrativeNotes && (
+        <div className="summary-lead">
+          <SummaryView
+            notes={narrativeNotes}
+            speakers={speakers}
+            terms={terms}
+            lineById={lineById}
+            currentId={currentId}
+            playing={playing}
+            openSource={openSource}
+            nested
+          />
+        </div>
+      )}
+
+      {outcomes.length > 0 && (
+        <div className="outcomes-grid" data-count={outcomes.length} aria-label="Key outcomes">
+          {outcomes.map(({ section, kind }, idx) => {
+            const icon = kind === "actions"
+              ? <ListTodo size={15} aria-hidden="true" />
+              : kind === "decisions"
+                ? <CheckCircle2 size={15} aria-hidden="true" />
+                : <Sparkles size={15} aria-hidden="true" />;
+            const cardNotes: MeetingNotesData = { ...notes, sections: [{ ...section, heading: "" }] };
+            return (
+              <section key={`${section.heading}-${idx}`} className="outcome-card" data-kind={kind} aria-label={section.heading}>
+                <header className="outcome-card-head">
+                  <span className="outcome-icon">{icon}</span>
+                  <h3>{section.heading}</h3>
+                  <span className="outcome-count">{section.items.length}</span>
+                </header>
+                <SummaryView
+                  notes={cardNotes}
+                  speakers={speakers}
+                  terms={terms}
+                  lineById={lineById}
+                  currentId={currentId}
+                  playing={playing}
+                  openSource={openSource}
+                  nested
+                />
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {remainingNotes && (
+        <div className="notes-more">
+          <SummaryView
+            notes={remainingNotes}
+            speakers={speakers}
+            terms={terms}
+            lineById={lineById}
+            currentId={currentId}
+            playing={playing}
+            openSource={openSource}
+            nested
+          />
+        </div>
+      )}
+    </div>
   );
 }

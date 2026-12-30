@@ -5,22 +5,25 @@
   flex: none;
   padding: 2px 12px 6px;
 }
-/* Tags work like folders: one keeps the list to its meetings. */
+/* Tags work like folders: horizontal scrollable filter row. */
 .tag-filter {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  flex-wrap: nowrap;
+  gap: 5px;
   flex: none;
-  max-height: 88px;
-  overflow-y: auto;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
   padding: 2px 12px 6px;
 }
+.tag-filter::-webkit-scrollbar { display: none; }
 .tag-chip {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: 100%;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   padding: 3px 8px;
   border: 0;
   border-radius: var(--rc);

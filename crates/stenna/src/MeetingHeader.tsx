@@ -1,5 +1,5 @@
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
-import { ArrowDown, Check, Copy, Ellipsis } from "lucide-react";
+import { ArrowDown, Check, Copy, Ellipsis, Sparkles } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { api } from "./api";
 import type { Detail, ExportFormat, Overview, Redo, SpeechModel } from "./bindings";
@@ -52,8 +52,21 @@ export function MeetingHeader({
   const title = useRef<HTMLTextAreaElement>(null);
   const [deleting, setDeleting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedRecap, setCopiedRecap] = useState(false);
   const copiedTimer = useRef<number>(undefined);
-  useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
+  const recapTimer = useRef<number>(undefined);
+  useEffect(() => () => {
+    window.clearTimeout(copiedTimer.current);
+    window.clearTimeout(recapTimer.current);
+  }, []);
+
+  async function copyRecap() {
+    await storeNotes(meeting.id);
+    await navigator.clipboard.writeText(await api.recap(meeting.id));
+    setCopiedRecap(true);
+    window.clearTimeout(recapTimer.current);
+    recapTimer.current = window.setTimeout(() => setCopiedRecap(false), 2000);
+  }
 
   // What was just typed belongs in what leaves Stenna, so it is stored first.
   async function copy(format: ExportFormat) {
@@ -88,6 +101,14 @@ export function MeetingHeader({
   }
   const visibleParticipants = participants.slice(0, 6);
   const extraParticipants = participants.length - visibleParticipants.length;
+  const speechLabel = detail.speechModel !== null
+    ? speechName(models, detail.speechModel)
+    : isLive
+      ? speechName(models, models.inUse)
+      : null;
+  const summaryAuthor = detail.notes?.author ?? null;
+  const unnamedCount = settled ? speakers.filter((s) => s.givenName === null).length : 0;
+  const showProvenance = speechLabel !== null || summaryAuthor !== null || unnamedCount > 0;
 
   return (
     <header className="head">
@@ -97,6 +118,13 @@ export function MeetingHeader({
         <TitleBox key={meeting.id} box={title} given={detail.givenTitle ?? ""} placeholder={meeting.title}
           save={(text) => run(api.renameMeeting(meeting.id, text))} />
         <div className="mh-actions">
+          {!isLive && detail.notes && (
+            <button type="button" className="btn ghost copy-button" title="Copy the summary without the transcript"
+              onClick={() => run(copyRecap())}>
+              {copiedRecap ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+              {copiedRecap ? "Copied recap" : "Copy recap"}
+            </button>
+          )}
           {!isLive && canExport && (
             <button type="button" className="btn ghost copy-button" onClick={() => run(copy("text"))}>
               {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
@@ -173,6 +201,28 @@ export function MeetingHeader({
           )}
         </div>
       </div>
+
+      {showProvenance && (
+        <div className="mh-prov" aria-label="Meeting provenance and status">
+          {speechLabel !== null && (
+            <span className="mh-prov-item">
+              <span className="mh-prov-dot" aria-hidden="true" />
+              <span>{speechLabel} · On-device</span>
+            </span>
+          )}
+          {summaryAuthor !== null && (
+            <span className="mh-prov-item">
+              <Sparkles size={13} aria-hidden="true" />
+              <span>{summaryAuthor}</span>
+            </span>
+          )}
+          {unnamedCount > 0 && (
+            <button type="button" className="mh-prov-action" onClick={openSpeakers}>
+              {unnamedCount} {unnamedCount === 1 ? "speaker" : "speakers"} to name →
+            </button>
+          )}
+        </div>
+      )}
 
       {longNotes && !isLive && (
         <button type="button" className="btn ghost sm jump-notes" onClick={({ currentTarget }) => {

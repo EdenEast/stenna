@@ -561,6 +561,30 @@ export function App() {
     ...view.has.map((panel) => ({ pane: panel, label: panel === "transcript" ? "Transcript" : "Speakers" })),
   ];
   const left = { "data-left": panelPrefs.left || undefined };
+  const unnamedSpeakers = people?.unnamed ?? 0;
+  const reopenLeft = layout === "wide" && !panelPrefs.left ? (
+    <button type="button" className="icon-btn" data-toggles="left" aria-expanded={false}
+      aria-label="Show left sidebar" title="Show left sidebar"
+      onClick={() => setPanelPrefs((prefs) => ({ ...prefs, left: true }))}>
+      <PanelLeft size={18} aria-hidden="true" />
+    </button>
+  ) : undefined;
+  const libraryProps = {
+    overview,
+    query,
+    setQuery: search,
+    searchRef,
+    tag,
+    setTag,
+    toName,
+    clearToName: () => setToName(false),
+    results,
+    open,
+    openLive,
+    prepare: closeMeeting,
+    importFile: () => run(api.chooseImport()),
+    run,
+  };
 
   return (
     <ShellContext value={{ ...frame, pane, setPane, covered, openSettings, dark, switchTheme, swipeHint: hint, hideSwipeHint: hideHint }}>
@@ -572,24 +596,66 @@ export function App() {
           setPane("main");
           setTrail([]);
         }}>
-        <nav className="ribbon" aria-label="Stenna" inert={covered}>
+        <nav className="ribbon" aria-label="Stenna" inert={covered}
+          data-collapsed={layout === "wide" && !panelPrefs.left ? true : undefined}>
           {layout === "wide" && (
-            <button type="button" className="icon-btn" data-toggles="left" aria-expanded={panelPrefs.left}
-              aria-label={panelPrefs.left ? "Hide left sidebar" : "Show left sidebar"}
-              title={panelPrefs.left ? "Hide left sidebar" : "Show left sidebar"}
-              onClick={() => setPanelPrefs((prefs) => ({ ...prefs, left: !prefs.left }))}>
-              <PanelLeft size={18} aria-hidden="true" />
-            </button>
+            <>
+              <div className="rail-head">
+                <StennaMark className="mark" label="Stenna" />
+                <span className="rail-brand">Stenna</span>
+                <span className="sp" />
+                <button type="button" className="icon-btn" data-toggles="left" aria-expanded={panelPrefs.left}
+                  aria-label="Hide left sidebar" title="Hide left sidebar"
+                  onClick={() => setPanelPrefs((prefs) => ({ ...prefs, left: false }))}>
+                  <PanelLeft size={16} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="rail-cta">
+                {isRecording ? (
+                  <button type="button" className="btn danger rail-record" onClick={openLive}>
+                    <span className="dot" aria-hidden="true" />
+                    Recording
+                  </button>
+                ) : (
+                  <button type="button" className="btn primary rail-record" disabled={!canRecord}
+                    title={recordKeys ? `Start recording (${recordKeys})` : "Start recording"}
+                    onClick={() => startRecording("")}>
+                    <span className="rdot" aria-hidden="true" />
+                    Record meeting
+                  </button>
+                )}
+              </div>
+            </>
           )}
           <TabsList className="modes" aria-label="Modes">
             {visibleModes.map(({ id, label, icon }) => (
-              <TabsTab key={id} className="mode-tab" value={id} title={layout === "phone" ? undefined : label}>
+              <TabsTab key={id} className="mode-tab" value={id} aria-label={label} title={layout === "compact" ? label : undefined}>
                 <span className="mode-icon">{icon}</span>
                 <span className="mode-label">{label}</span>
+                {layout === "wide" && id === "meetings" && (
+                  <span className="mode-badge" aria-hidden="true">{overview.meetings.length}</span>
+                )}
+                {layout === "wide" && id === "people" && unnamedSpeakers > 0 && (
+                  <span className="mode-badge accent" aria-hidden="true">{unnamedSpeakers} to name</span>
+                )}
               </TabsTab>
             ))}
           </TabsList>
-          {layout !== "phone" && (
+          {layout === "wide" && (
+            <>
+              <div className="rail-divider" role="separator" />
+              {activeMode === "meetings" ? <Library {...libraryProps} embedded /> : <span className="sp" />}
+              <div className="rail-foot">
+                <ThemeButton labeled />
+                <button type="button" className="btn ghost rail-foot-btn" aria-label="Settings" title="Settings"
+                  onClick={() => openSettings()}>
+                  <SettingsIcon size={16} aria-hidden="true" />
+                  <span>Settings</span>
+                </button>
+              </div>
+            </>
+          )}
+          {layout === "compact" && (
             <>
               <span className="sp" />
               <ThemeButton />
@@ -613,29 +679,13 @@ export function App() {
             data-left-panel={view.shown.some((panel) => panelPrefs.side[panel] === "left") || undefined}
             data-right={(rightPanels && panelPrefs.right) || undefined}
             style={{ "--right": `${rightWidth}px` } as CSSProperties}>
-            <Library
-              overview={overview}
-              query={query}
-              setQuery={search}
-              searchRef={searchRef}
-              tag={tag}
-              setTag={setTag}
-              toName={toName}
-              clearToName={() => setToName(false)}
-              results={results}
-              open={open}
-              openLive={openLive}
-              prepare={closeMeeting}
-              importFile={() => run(api.chooseImport())}
-              run={run}
-            />
-            <MainBar title={meetingCrumb} areas={meetingAreas} back={back}>
+            {layout !== "wide" && <Library {...libraryProps} />}
+            <MainBar title={meetingCrumb} areas={meetingAreas} back={back} leftToggle={reopenLeft}>
               {upNext}
-              {/* A phone has room for one: New meeting leads to Record. */}
-              {(layout !== "phone" || preparing) && recordButton}
+              {(layout !== "wide" || !panelPrefs.left) && recordButton}
               {layout === "phone" && !preparing && (
                 <button type="button" className="btn ghost sm" onClick={closeMeeting}>
-                  <Plus size={16} aria-hidden="true" /> New meeting
+                  <Plus size={16} aria-hidden="true" /> New
                 </button>
               )}
               {layout === "wide" && rightPanels && (
@@ -694,10 +744,10 @@ export function App() {
           {desktop && (
             <TabsPanel value="dictation" className="mode" keepMounted {...left}>
               <DictationArea overview={overview} run={run} bar={(
-                <MainBar title="Dictation" back={back}
+                <MainBar title="Dictation" back={back} leftToggle={reopenLeft}
                   areas={[{ pane: "list", label: "Recent dictations" }, { pane: "main", label: "Dictation" }]}>
                   {upNext}
-                  {recordButton}
+                  {(layout !== "wide" || !panelPrefs.left) && recordButton}
                 </MainBar>
               )} />
             </TabsPanel>
@@ -722,9 +772,9 @@ export function App() {
               revision={revision ?? 0}
               run={run}
               bar={(
-                <MainBar title="People" back={back} areas={[{ pane: "list", label: "People" }, { pane: "main", label: "Person" }]}>
+                <MainBar title="People" back={back} leftToggle={reopenLeft} areas={[{ pane: "list", label: "People" }, { pane: "main", label: "Person" }]}>
                   {upNext}
-                  {recordButton}
+                  {(layout !== "wide" || !panelPrefs.left) && recordButton}
                 </MainBar>
               )}
             />
@@ -732,8 +782,8 @@ export function App() {
 
           <TabsPanel value="calendar" className="mode" keepMounted {...left}>
             <CalendarSidebar overview={overview} calendar={cal} connect={() => openSettings("calendar")} />
-            <MainBar title="Calendar" back={back} areas={[{ pane: "list", label: "Month" }, { pane: "main", label: cal.configured ? "Schedule" : "Day" }]}>
-              {recordButton}
+            <MainBar title="Calendar" back={back} leftToggle={reopenLeft} areas={[{ pane: "list", label: "Month" }, { pane: "main", label: cal.configured ? "Schedule" : "Day" }]}>
+              {(layout !== "wide" || !panelPrefs.left) && recordButton}
             </MainBar>
             {cal.configured ? (
               <CalendarArea

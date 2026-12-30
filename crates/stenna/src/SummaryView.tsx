@@ -30,7 +30,7 @@ export function summaryMarkdown(notes: MeetingNotes): { doc: string; items: Item
   notes.sections.forEach(({ heading, tasks, items: sectionItems }, index) => {
     if (index > 0) lines.push("");
     const isSummary = index === 0 && heading === "Summary";
-    if (!isSummary) lines.push(`### ${escapeMarkdown(heading)}`);
+    if (!isSummary && heading.trim() !== "") lines.push(`### ${escapeMarkdown(heading)}`);
     const lead = isSummary && !tasks && sectionItems.length === 1 && sectionItems[0].sources.length === 0;
     for (const { text, sources } of sectionItems) {
       const mark = lead ? "" : tasks ? "- [ ] " : "- ";
@@ -152,7 +152,7 @@ const extraDecorations = EditorView.decorations.compute([extrasField], (state) =
  * The summary Stenna wrote, shown read-only in the same Markdown live preview
  * as My notes, with links to the transcript lines each item is based on.
  */
-export function SummaryView({ notes, speakers, terms, lineById, currentId, playing, openSource }: {
+export function SummaryView({ notes, speakers, terms, lineById, currentId, playing, openSource, nested = false }: {
   notes: MeetingNotes;
   speakers: readonly Speaker[];
   terms: readonly Term[];
@@ -160,6 +160,7 @@ export function SummaryView({ notes, speakers, terms, lineById, currentId, playi
   currentId: number | undefined;
   playing: boolean;
   openSource: (segment: number) => void;
+  nested?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -210,5 +211,5 @@ export function SummaryView({ notes, speakers, terms, lineById, currentId, playi
     view.current?.dispatch({ effects: setExtras.of(extras) });
   }, [doc, extras]);
 
-  return <div ref={host} className="note-box summary-view" />;
+  return <div ref={host} className={nested ? "note-box summary-part" : "note-box summary-view"} />;
 }
