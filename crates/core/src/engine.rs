@@ -1448,15 +1448,6 @@ impl EngineThread {
         let Ok(claim) = self.claims.claim(meeting, Task::Notes) else {
             return self.emit(notes_refused(meeting));
         };
-        // Checked now, as a deleted meeting's id may be used again before
-        // the notes thread gets to it.
-        if !matches!(self.store.meeting(meeting), Ok(Some(found)) if matches!(found.state, MeetingState::Ready { .. }))
-        {
-            return self.emit(Event::NotesFailed {
-                meeting,
-                error: NotesError::NotReady.to_string(),
-            });
-        }
         if !self.ask_notes(NotesRequest::Write(meeting, template, provider, claim)) {
             self.emit(Event::NotesFailed {
                 meeting,

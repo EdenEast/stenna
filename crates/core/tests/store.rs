@@ -1218,7 +1218,8 @@ fn search_finds_my_notes_as_they_change() {
 
 /// Takes note items back to the three kinds they had before templates
 /// declared sections, as those builds left them, and returns the schema
-/// version before the sections migration.
+/// version before the sections migration. The meetings table keeps its newer
+/// form, which rebuilding it again leaves as it is.
 fn age_note_sections(conn: &rusqlite::Connection) -> i64 {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
@@ -1252,9 +1253,9 @@ fn age_note_sections(conn: &rusqlite::Connection) -> i64 {
          END;",
     )
     .unwrap();
-    conn.pragma_update(None, "user_version", version - 1)
+    conn.pragma_update(None, "user_version", version - 2)
         .unwrap();
-    version - 1
+    version - 2
 }
 
 #[test]

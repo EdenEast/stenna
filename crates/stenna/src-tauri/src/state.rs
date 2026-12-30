@@ -673,11 +673,6 @@ impl AppState {
                 self.notes_failure.take_if(|(id, _)| id == meeting);
                 self.import_result
                     .take_if(|(_, outcome)| *outcome == ImportOutcome::Ready(*meeting));
-                // The next meeting may get this id, and a retry must not
-                // replace that one.
-                if let Some((import, _)) = &mut self.import_result {
-                    import.meeting.take_if(|id| id == meeting);
-                }
                 reaction.reload = true;
             }
             Event::Importing { file, progress } => {
@@ -1703,29 +1698,6 @@ mod tests {
         state.apply(&Event::RecordingStopped { meeting: M1 });
         assert!(!state.is_recording());
         assert_eq!(state.begin_start(true, None), Some(Start::Now));
-    }
-
-    #[test]
-    fn retrying_an_import_whose_meeting_was_deleted_replaces_nothing() {
-        let (_dir, mut state) = state(true);
-        state.apply(&importing(0.42));
-        state.apply(&Event::Imported { meeting: M1 });
-        state.apply(&Event::MeetingFailed {
-            meeting: M1,
-            error: "speaker model failed".into(),
-        });
-        state.apply(&Event::MeetingDeleted { meeting: M1 });
-        // The next recording gets the free id, and fails too.
-        state.apply(&Event::RecordingStarted { meeting: M1 });
-        state.apply(&Event::RecordingStopped { meeting: M1 });
-        state.apply(&Event::MeetingFailed {
-            meeting: M1,
-            error: "speaker model failed".into(),
-        });
-        assert_eq!(
-            state.retry_import(),
-            Some(Command::ImportFile(Path::new("phone").join("Standup.m4a")))
-        );
     }
 
     #[test]
