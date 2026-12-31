@@ -254,9 +254,9 @@
 .my-notes { scroll-margin-top: 8px; }
 .my-notes:focus { outline: none; }
 .my-notes-head .btn.my-notes-edit { color: var(--t2); font-weight: 450; }
-/* A saved note shows Markdown source only while it is edited, or when it is on. */
-.note-doc:not(.prepare) .my-notes:not(:has(.cm-focused, .my-notes-mode:focus)) .my-notes-mode:not([aria-pressed="true"]),
-.note-doc:not(.prepare) .my-notes:has(.cm-focused) .my-notes-edit { display: none; }
+/* Markdown source shows only while the notes are edited, or when it is on. */
+.my-notes:not(:has(.cm-focused, .my-notes-mode:focus)) .my-notes-mode:not([aria-pressed="true"]),
+.my-notes:has(.cm-focused) .my-notes-edit { display: none; }
 .my-notes-head .my-notes-mode {
   height: 26px;
   padding: 0 8px;
@@ -292,30 +292,20 @@
 .note-acts { flex: none; display: flex; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--ln); }
 
 /* ---------- preparing a meeting ---------- */
-.prepare-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.prepare-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.prepare-head .title { flex: 1 1 240px; width: auto; min-width: 0; }
+.prepare-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .btn.big { height: 40px; padding: 0 16px; font-size: 14.5px; font-weight: 500; }
-.prepare-keys { font-size: 13px; color: var(--t2); }
-.checks { display: grid; border-top: 1px solid var(--ln); }
-.check {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: center;
-  min-height: 54px;
-  padding: 8px 4px;
-  border: 0;
-  border-bottom: 1px solid var(--ln);
-  background: transparent;
-  color: var(--t);
-  text-align: left;
-  border-radius: 0;
-}
-.check:hover { background: var(--side); }
-.check strong, .check small { display: block; }
-.check strong { font-weight: 600; }
-.check small { font-size: 13px; color: var(--t2); overflow-wrap: anywhere; }
-.check em { font-style: normal; font-size: 13px; font-weight: 600; color: var(--t2); }
-.check em.ok { color: var(--ok); }
+/* Today on your calendar sits under the page, lined up with the note. */
+.prepare-foot { flex: none; max-height: 45%; overflow-y: auto; scrollbar-width: thin; border-top: 1px solid var(--ln); background: var(--side); }
+.prepare-foot .home-cal-sec { width: min(100%, 800px); margin: 0 auto; padding: 10px clamp(24px, 4vw, 64px); gap: 4px; }
+.prepare-foot .home-cal-hd { align-items: center; }
+.prepare-foot .home-cal-hd h2 { font-size: 15px; }
+.prepare-foot .home-cal-list { border-top: 0; }
+.prepare-foot .home-cal-row { padding: 8px 6px; }
+.prepare-foot .home-cal-row:last-child { border-bottom: 0; }
+.prepare-foot .home-cal-row:hover { background: var(--sunk); }
+.prepare-foot .home-cal-empty { padding: 6px 0; border: 0; }
 
 .swipe-hint {
   flex: none;
@@ -414,13 +404,14 @@
   }
 
   .note-doc { padding: 10px 20px 32px; gap: 16px; }
+  .prepare-foot .home-cal-sec { padding-inline: 20px; }
   .note-acts { padding: 6px 12px; }
   .note-acts .btn { flex: 1; height: 44px; border-radius: 22px; background: var(--side); border: 0; }
   .doc-head h1 { font-size: 27px; }
   .meeting, .live-link, .person-row { min-height: 46px; }
   .search { height: 44px; }
   .tag-chip { min-height: 36px; padding-inline: 11px; }
-  .checks .check { min-height: 60px; }
+  .pill { min-height: 40px; }
   .tag-filter { max-height: 124px; }
 
   /* Typing: the formatting bar takes the place of the modes. */

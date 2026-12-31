@@ -223,7 +223,7 @@ const run = { exe: options.exe, data, mic: file("mic.wav"), system: file("system
 let app = await launch(run);
 
 await check("an empty library prepares a new meeting", async () => {
-  await app.shows("Nothing is recorded until you start", ".prepare");
+  await app.shows("Start recording", ".prepare");
   same(await onScreen(".prepare-acts .btn.primary"), true);
 });
 await check("a phone-sized window hides the drawer and keeps Start recording and Settings in reach", () => narrow(async () => {

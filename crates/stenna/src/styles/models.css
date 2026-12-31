@@ -44,7 +44,29 @@
   .pair > .picker { grid-template-columns: 108px minmax(0, 1fr); }
   .pair .picker li small { display: none; }
 }
-.meeting-models h2 { font: 600 15px/1.5 var(--sans); margin-bottom: 8px; }
+/* New meeting shows the models as small pills (ModelPair's pills). */
+.pair.pills .pair-buttons { flex-direction: row; flex-wrap: wrap; }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--rc);
+  background: var(--sunk);
+  color: var(--t);
+  font: 500 13px/1.3 var(--sans);
+}
+.pill svg { flex: none; color: var(--t2); }
+.pill span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pill small { flex: none; font-size: 13px; font-weight: 400; color: var(--t2); }
+.pill:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--ctl); }
+.pill:disabled { opacity: 1; color: var(--t2); }
+.pill[aria-expanded="true"] { background: var(--acs); box-shadow: inset 0 0 0 1px var(--ac); }
+.pill[aria-expanded="true"] svg { color: var(--ac); }
+.pill.warn small, .pill.warn svg { color: var(--wait); }
 .command-mode { display: grid; gap: 10px; margin-top: 24px; }
 .mode-editor .pair { margin-top: 8px; }
 .livepanel .pair { margin-block: 8px; }

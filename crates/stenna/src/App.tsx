@@ -676,7 +676,6 @@ export function App() {
                 openLive={openLive}
                 importFile={() => run(api.chooseImport())}
                 openRecordingSettings={() => openSettings("recording")}
-                openDictation={desktop ? () => follow("dictation") : undefined}
                 calendar={cal.configured && !isRecording && (
                   <HomeCalendarSection
                     events={cal.todayEvents}

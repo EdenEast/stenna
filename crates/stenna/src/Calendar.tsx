@@ -1,4 +1,4 @@
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react";
+import { Calendar as CalendarIcon, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { MeetingItem, Overview, Recording } from "./bindings";
 import {
@@ -1008,6 +1008,25 @@ export function UpNextButton({
 }
 
 /** What is left of today, shown while preparing the next meeting. */
+const homeCalendarKey = "stenna.homeCalendarOpen";
+
+/** Whether Today on your calendar was left open. Open the first time. */
+function loadHomeCalendarOpen(): boolean {
+  try {
+    return localStorage.getItem(homeCalendarKey) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function saveHomeCalendarOpen(open: boolean) {
+  try {
+    localStorage.setItem(homeCalendarKey, String(open));
+  } catch {
+    // Stays as it is for this session.
+  }
+}
+
 export function HomeCalendarSection({
   events, todayIso, canStart, onStartEvent, onJumpEvent, onOpenCalendar,
 }: {
@@ -1019,16 +1038,27 @@ export function HomeCalendarSection({
   onOpenCalendar: () => void;
 }) {
   const list = useMemo(() => remainingToday(events, todayIso), [events, todayIso]);
+  const [open, setOpen] = useState(loadHomeCalendarOpen);
+  const toggle = () => {
+    saveHomeCalendarOpen(!open);
+    setOpen(!open);
+  };
   return (
     <section className="home-cal-sec" aria-label="Today on your calendar">
       <div className="home-cal-hd">
-        <h2>Today on your calendar</h2>
+        <h2>
+          <button type="button" className="home-cal-toggle" aria-expanded={open} aria-controls="home-cal-body" onClick={toggle}>
+            <ChevronDown size={16} aria-hidden="true" />
+            Today on your calendar
+            {!open && <small>{list.length === 0 ? "No more events" : `${list.length} left`}</small>}
+          </button>
+        </h2>
         <button type="button" className="link-btn" onClick={onOpenCalendar}>Open calendar</button>
       </div>
-      {list.length === 0 ? (
-        <div className="home-cal-empty">No more events today.</div>
+      {!open ? null : list.length === 0 ? (
+        <div className="home-cal-empty" id="home-cal-body">No more events today.</div>
       ) : (
-        <div className="home-cal-list">
+        <div className="home-cal-list" id="home-cal-body">
           {list.map((ev) => (
             <div key={ev.id} className="home-cal-row">
               <span className="cal-ev-time">{ev.startLabel}–{ev.endLabel}</span>

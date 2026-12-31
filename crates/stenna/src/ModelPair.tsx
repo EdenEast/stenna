@@ -1,5 +1,5 @@
 // The voice and language model a feature uses, picked the same way wherever
-// it is used (ARCHITECTURE D30): New meeting, a saved meeting, each dictation mode, and
+// it is used (ARCHITECTURE D30): New meeting (as pills), a saved meeting, each dictation mode, and
 // command mode. Settings only manages the models; it never picks one.
 import { ArrowUpRight, AudioLines, Check, ChevronDown, Cloud, Sparkles } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -9,7 +9,7 @@ import { LanguagePicker } from "./LanguagePicker";
 import { notesRecipient, notesRunners } from "./notes";
 import { accounts, isAccount, keepsCopyNotice, languageName, useHarnesses } from "./providers";
 import { useShell } from "./shell";
-import { recipientName } from "./text";
+import { percent, recipientName } from "./text";
 
 type Run = (request: Promise<unknown>) => void;
 
@@ -31,13 +31,24 @@ export type LanguageChoice = {
   canTurnOff?: boolean;
 };
 
+/** Small buttons in a row, as on New meeting, in place of the two large ones. */
+export type Pills = {
+  /** A pill before the models, such as what is recorded. */
+  lead: ReactNode;
+  /** Why the voice model cannot be used yet, such as "Downloading 42%". */
+  voiceStatus?: string;
+  /** A word after the language model, such as "cloud". */
+  languageTag?: string;
+};
+
 /** Two buttons, one for each model, and the picker of the one that is open. */
-export function ModelPair({ models, voice, language, run, children }: {
+export function ModelPair({ models, voice, language, run, pills, children }: {
   models: Overview["models"];
   voice?: VoiceChoice;
   language?: LanguageChoice;
   run: Run;
-  /** Notes under the buttons, such as where the text is sent. */
+  pills?: Pills;
+  /** Notes under the buttons, such as where the text is sent. With pills, they show only in the language picker. */
   children?: ReactNode;
 }) {
   const { openSettings } = useShell();
@@ -50,7 +61,7 @@ export function ModelPair({ models, voice, language, run, children }: {
   const toggle = (which: "voice" | "language") => setOpen(open === which ? undefined : which);
 
   return (
-    <div className="pair" onKeyDown={(event) => {
+    <div className={pills ? "pair pills" : "pair"} onKeyDown={(event) => {
       // Closes the picker, not the dialog it may be in.
       if (event.key === "Escape" && open) {
         event.stopPropagation();
@@ -58,11 +69,21 @@ export function ModelPair({ models, voice, language, run, children }: {
       }
     }}>
       <div className="pair-buttons">
-        {voice && voiceLabel && (
+        {pills?.lead}
+        {pills && voice && voiceLabel && (
+          <Pill label="Voice model" value={voiceLabel} icon={<AudioLines size={15} aria-hidden="true" />}
+            status={pills.voiceStatus} open={open === "voice"} toggle={() => toggle("voice")} />
+        )}
+        {pills && language && languageLabel && (
+          <Pill label="Language model" value={languageLabel} icon={<Sparkles size={15} aria-hidden="true" />}
+            tag={pills.languageTag} open={open === "language"} toggle={() => toggle("language")}
+            disabled={language.unused !== undefined} />
+        )}
+        {!pills && voice && voiceLabel && (
           <ModelButton label="Voice model" value={voiceLabel} icon={<AudioLines size={18} aria-hidden="true" />}
             open={open === "voice"} toggle={() => toggle("voice")} />
         )}
-        {language && languageLabel && (
+        {!pills && language && languageLabel && (
           <ModelButton label="Language model" value={languageLabel} icon={<Sparkles size={18} aria-hidden="true" />}
             open={open === "language"} toggle={() => toggle("language")} disabled={language.unused !== undefined} />
         )}
@@ -93,9 +114,10 @@ export function ModelPair({ models, voice, language, run, children }: {
           <button type="button" className="btn ghost sm pair-providers" onClick={() => openSettings("providers")}>
             Set up providers <ArrowUpRight size={14} aria-hidden="true" />
           </button>
+          {pills && children}
         </>
       )}
-      {children}
+      {!pills && children}
     </div>
   );
 }
@@ -105,14 +127,25 @@ export function ModelPair({ models, voice, language, run, children }: {
  * language model that writes their notes. Changing them changes no meeting
  * already recorded.
  */
-export function MeetingModels({ overview, run, voice = true }: { overview: Overview; run: Run; voice?: boolean }) {
+export function MeetingModels({ overview, run, voice = true, lead }: {
+  overview: Overview;
+  run: Run;
+  voice?: boolean;
+  /** Shows the models as pills after this one. */
+  lead?: ReactNode;
+}) {
   const { models, settings } = overview;
   const { notes } = settings;
   const to = notes.language && notesRecipient(notes.language, notes);
   const runsOn = notes.language?.runsOn;
   const keepsCopy = runsOn !== undefined && isAccount(runsOn) && accounts[runsOn].keepsCopy;
+  const sent = to && to !== "thisDevice";
+  const download = models.download?.pack === models.inUse ? models.download : null;
+  const voiceStatus = models.ready ? undefined
+    : download ? `Downloading ${percent(download.done / Math.max(1, download.total))}` : "Not downloaded";
   return (
     <ModelPair models={models} run={run}
+      pills={lead === undefined ? undefined : { lead, voiceStatus, languageTag: sent ? "cloud" : undefined }}
       voice={voice ? { value: models.inUse, choose: (speech: SpeechModel) => run(api.changeSetting({ kind: "speechModel", speech })) } : undefined}
       language={{
         value: notes.language,
@@ -121,7 +154,7 @@ export function MeetingModels({ overview, run, voice = true }: { overview: Overv
         canTurnOff: true,
         choose: (language) => run(api.changeSetting({ kind: "notesModel", language })),
       }}>
-      {to && to !== "thisDevice" && (
+      {sent && (
         <p className="mode-note pair-note"><Cloud size={13} aria-hidden="true" /> Writing notes sends the transcript to {recipientName(to)}.{keepsCopy && ` ${keepsCopyNotice("the transcript")}`}</p>
       )}
     </ModelPair>
@@ -142,6 +175,28 @@ function ModelButton({ label, value, icon, open, toggle, disabled = false }: {
       {icon}
       <span><small>{label}</small><b>{value}</b></span>
       {!disabled && <ChevronDown size={15} aria-hidden="true" />}
+    </button>
+  );
+}
+
+function Pill({ label, value, icon, status, tag, open, toggle, disabled = false }: {
+  label: string;
+  value: string;
+  icon: ReactNode;
+  status?: string;
+  tag?: string;
+  open: boolean;
+  toggle: () => void;
+  disabled?: boolean;
+}) {
+  const extra = status ?? tag;
+  return (
+    <button type="button" className={status ? "pill warn" : "pill"} aria-expanded={disabled ? undefined : open}
+      disabled={disabled} aria-label={`${label}: ${value}${extra ? `, ${extra}` : ""}`} onClick={toggle}>
+      {icon}
+      <span>{value}</span>
+      {extra && <small>{extra}</small>}
+      {!disabled && <ChevronDown size={13} aria-hidden="true" />}
     </button>
   );
 }
