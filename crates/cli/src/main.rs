@@ -125,7 +125,8 @@ Commands:
   help                    Show this message
 
 The data folder defaults to ~/.local/share/stenna on Linux and
-%LOCALAPPDATA%\\stenna on Windows. STENNA_DATA_DIR or --data-dir overrides it.
+%LOCALAPPDATA%\\stenna on Windows, or stenna-debug there in a debug build.
+STENNA_DATA_DIR or --data-dir overrides it.
 STENNA_LOG sets the log level (default warn).";
 
 type Result<T = ()> = std::result::Result<T, stenna_core::BoxError>;

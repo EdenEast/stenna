@@ -60,7 +60,7 @@ build-debug *args:
 build-debug *args:
     cd crates/stenna && npm install --no-audit --no-fund && npm run tauri -- build --debug --bundles app -- --locked {{ args }}
 
-# Build Stenna in debug mode and run it on your meetings
+# Build Stenna in debug mode and run it on the debug data folder, not your meetings
 [linux]
 [windows]
 [working-directory: 'crates/stenna']
@@ -82,7 +82,7 @@ run-debug-fast: build-debug-fast
 run-debug-fast: build-debug-fast
     open target/debug/bundle/macos/Stenna.app
 
-# Build Stenna in debug mode and run it on your meetings
+# Build Stenna in debug mode and run it on the debug data folder, not your meetings
 [macos]
 run-debug *args: (build-debug args)
     open target/debug/bundle/macos/Stenna.app

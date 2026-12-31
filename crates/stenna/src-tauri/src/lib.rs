@@ -132,6 +132,12 @@ pub fn run() {
     {
         builder = builder.plugin(recorder::init()).plugin(share::init());
     }
+    let mut context = tauri::generate_context!();
+    // The identifier names the running app and the page's storage. Debug
+    // builds have their own (ARCHITECTURE D21). Android's comes from Gradle.
+    if cfg!(all(desktop, debug_assertions)) {
+        context.config_mut().identifier.push_str(".debug");
+    }
     let app = builder
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -296,7 +302,7 @@ pub fn run() {
             }
             _ => {}
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("the Tauri configuration is valid");
     app.run(|app, event| match event {
         // Tauri asks to exit when no window is left. The app lives in the

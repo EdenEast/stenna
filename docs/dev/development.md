@@ -151,9 +151,29 @@ stenna-cli play clip.wav --device Steam     # play into a device, e.g. a silent 
 - `--data-dir DIR` or `STENNA_DATA_DIR` uses another data folder.
 - `STENNA_LOG=info` (or `debug`) prints what the engine is doing, including live latency.
 
+## Debug builds keep their own data
+
+Debug builds of the app and the CLI never open your real meetings. They use a `stenna-debug` folder beside the release one:
+
+- Windows: `%LOCALAPPDATA%\stenna-debug`
+- macOS: `~/Library/Application Support/stenna-debug`
+- Linux: `~/.local/share/stenna-debug`
+
+It has its own database, settings, models and logs. The page's storage, such as the theme, is separate too. A debug build can run beside the release app, but only one of them can hold each global shortcut.
+
+The folder starts empty, so the first debug run offers to download the models. To copy the ones you have instead, close the debug build and run:
+
+```powershell
+$models = "$env:LOCALAPPDATA\stenna-debug\models"
+New-Item -ItemType Directory -Force $models
+Copy-Item -Recurse -Force "$env:LOCALAPPDATA\stenna\models\*" $models
+```
+
+All debug builds share this folder, whichever branch they come from. An older branch cannot open a database that a newer schema has migrated. Give a branch that changes the schema its own folder with `STENNA_DATA_DIR`, as below.
+
 ## Run without your own meetings
 
-Set `STENNA_DATA_DIR` to use another folder. The app then runs beside your own copy. To record nothing either, replay two WAV files in place of the devices:
+Set `STENNA_DATA_DIR` to use another folder, in any build. The app then runs beside your own copy. To record nothing either, replay two WAV files in place of the devices:
 
 ```powershell
 $env:STENNA_DATA_DIR = "$env:TEMP\stenna-try"

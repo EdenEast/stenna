@@ -21,6 +21,14 @@ pub struct DataDir {
 }
 
 impl DataDir {
+    /// The name of Stenna's folder. Debug builds have their own (ARCHITECTURE
+    /// D11), so testing a change never touches the user's meetings.
+    pub const FOLDER: &str = if cfg!(debug_assertions) {
+        "stenna-debug"
+    } else {
+        "stenna"
+    };
+
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
     }
@@ -28,9 +36,10 @@ impl DataDir {
     /// The per-user data folder (ARCHITECTURE D11), if the OS supplies one:
     /// `%LOCALAPPDATA%\stenna` on Windows, `~/Library/Application
     /// Support/stenna` on macOS, the XDG data folder on Linux. On Windows,
-    /// keep large models and audio local rather than roaming.
+    /// keep large models and audio local rather than roaming. In a debug
+    /// build the folder is `stenna-debug`.
     pub fn default_root() -> Option<PathBuf> {
-        dirs::data_local_dir().map(|dir| dir.join("stenna"))
+        dirs::data_local_dir().map(|dir| dir.join(Self::FOLDER))
     }
 
     pub fn root(&self) -> &Path {
