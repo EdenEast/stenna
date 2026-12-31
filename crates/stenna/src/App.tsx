@@ -694,7 +694,7 @@ export function App() {
             <TabsPanel value="dictation" className="mode" keepMounted {...left}>
               <DictationArea overview={overview} run={run} bar={(
                 <MainBar title="Dictation" back={back}
-                  areas={[{ pane: "list", label: "Recent dictations" }, { pane: "main", label: "Dictation" }]}>
+                  areas={[{ pane: "list", label: "Modes" }, { pane: "main", label: "Dictation" }]}>
                   {upNext}
                   {recordButton}
                 </MainBar>

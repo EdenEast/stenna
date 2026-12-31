@@ -1,11 +1,11 @@
-import { Check, Copy, Lock, Mic, Settings as SettingsIcon, TriangleExclamationPoint, X } from "lucide-react";
+import { Check, ChevronDown, Cloud, Copy, Lock, Mic, Settings as SettingsIcon, TriangleExclamationPoint, X } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { api } from "./api";
 import type { Dictated, LiveDictation, ModeInfo, Overview, Pasted } from "./bindings";
 import { ModesArea } from "./Modes";
 import type { NoteBoxHandle } from "./NoteEditor";
-import { DrawerFoot, SideHead, SwipeHint, useShell } from "./shell";
-import { appName, keyLabel, sentTo } from "./text";
+import { SwipeHint, useShell } from "./shell";
+import { appName, keyLabel, recipientName, sentTo } from "./text";
 
 type Run = (request: Promise<unknown>) => void;
 
@@ -24,13 +24,15 @@ function returnToBox() {
 }
 
 /** Puts the cursor in `box` and starts listening, as the shortcut does hands-free. */
-export function StartDictation({ overview, box, run, primary }: {
+export function StartDictation({ overview, box, run, primary, onBeforeStart }: {
   overview: Overview;
   box: RefObject<HTMLTextAreaElement | NoteBoxHandle | null>;
   run: Run;
   primary?: boolean;
+  onBeforeStart?: () => void;
 }) {
   function start() {
+    onBeforeStart?.();
     const text = box.current;
     if (text instanceof HTMLTextAreaElement) {
       if (text !== document.activeElement) {
@@ -81,8 +83,11 @@ export function DictationStrip({ live, run }: { live: LiveDictation; run: Run })
 }
 
 /**
- * Dictation: the recent ones in the sidebar, so one whose paste failed can
- * still be copied, the modes, and a box to practise in.
+ * Dictation: Modes live in the left sidebar (matching Meetings and People),
+ * while the main canvas pairs a sleek speak-first action bar and collapsible
+ * practice strip with a 2-column Mode Inspector (fitting a full mode without
+ * scrolling), an expandable Command mode strip, and a horizontal Recent
+ * dictations shelf.
  */
 export function DictationArea({ overview, run, bar }: {
   overview: Overview;
@@ -95,81 +100,129 @@ export function DictationArea({ overview, run, bar }: {
   const hasKey = settings.shortcuts !== "external" && settings.dictate.keys !== "";
   const dictateKeys = keyLabel(settings.dictate.keys);
   const practice = useRef<HTMLTextAreaElement>(null);
-  const { modes } = settings.dictation;
+  const [practiceOpen, setPracticeOpen] = useState(true);
+  const { modes, commandModel, commandRecipient } = settings.dictation;
   // Only one is written again at a time, and not while the person talks.
   const busy = overview.dictating !== null || dictations.some(({ again }) => again?.kind === "writing");
-  const away = modes.filter(({ to }) => to !== "thisDevice");
+  const localCount = modes.filter(({ to }) => to === "thisDevice").length;
+  const away = modes.filter((info): info is ModeInfo & { to: Exclude<ModeInfo["to"], "thisDevice"> } => info.to !== "thisDevice");
+  const commandAway = commandModel !== null && commandRecipient !== "thisDevice";
 
   return (
-    <>
-      <aside className="library" aria-label="Recent dictations">
-        <SideHead title="Recent dictations" />
-        <div className="library-scroll">
-          {dictations.length === 0 ? (
-            <p className="no-results">Nothing yet. Your last 10 dictations appear here, so you can copy one again.</p>
-          ) : (
-            <ul className="recent">
-              {dictations.map((dictated) => (
-                <RecentDictation key={dictated.id} dictated={dictated} modes={modes} busy={busy} run={run} />
-              ))}
-            </ul>
-          )}
-        </div>
-        <div className="side-foot">
-          <button type="button" className="btn ghost" disabled={dictations.length === 0}
-            onClick={() => run(api.clearDictations())}>
-            Clear
-          </button>
-        </div>
-        <DrawerFoot />
-      </aside>
-      {bar}
-      <main className="main-col" inert={covered}>
-        <div className="note-scroll">
-        <SwipeHint text="Swipe right for recent dictations." />
-        <div className="note-doc">
-        <ModesArea overview={overview} run={run} home={(modesList) => <>
-        <div className="doc-head">
-          <h1>Dictation</h1>
-          <button type="button" className="btn ghost" onClick={() => openSettings("dictation")}>
-            <SettingsIcon size={15} aria-hidden="true" /> Dictation settings
-          </button>
-        </div>
-        <p className="lead">{hasKey
-          ? <>Hold <kbd>{dictateKeys}</kbd> in any app and talk. Stenna types what you say.</>
-          : "Set a Dictate shortcut to talk instead of typing, in any app."}</p>
+    <ModesArea overview={overview} run={run} render={({ sidebar, pillStrip, inspector, commandBar }) => (
+      <>
+        {sidebar}
+        {bar}
+        <main className="main-col" inert={covered}>
+          <div className="note-scroll">
+            <SwipeHint text="Swipe right for modes." />
+            <div className="dictation-canvas">
+              <header className="canvas-bar">
+                <div className="canvas-bar-left">
+                  <h1>Dictation</h1>
+                  {hasKey ? (
+                    <span className="studio-pill">
+                      Hold <kbd>{dictateKeys}</kbd>
+                    </span>
+                  ) : (
+                    <span className="studio-pill">Set a shortcut in Settings</span>
+                  )}
+                  <span className="studio-pill studio-posture">
+                    <Lock size={12} aria-hidden="true" />
+                    <span>{localCount} on this device</span>
+                    {away.length > 0 && (
+                      <>
+                        <span className="studio-dot" aria-hidden="true">·</span>
+                        <Cloud size={12} aria-hidden="true" />
+                        <span>{away.length} cloud</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+                <div className="canvas-bar-acts">
+                  <StartDictation overview={overview} box={practice} run={run} primary
+                    onBeforeStart={() => setPracticeOpen(true)} />
+                  <button type="button" className="btn" aria-expanded={practiceOpen}
+                    onClick={() => setPracticeOpen((was) => !was)}>
+                    Practise
+                    <ChevronDown size={14} aria-hidden="true" className={practiceOpen ? "chev is-open" : "chev"} />
+                  </button>
+                  <button type="button" className="btn ghost" onClick={() => openSettings("dictation")}>
+                    <SettingsIcon size={15} aria-hidden="true" /> Dictation settings
+                  </button>
+                </div>
+              </header>
 
-        {modesList}
+              {practiceOpen && (
+                <div className="canvas-practice">
+                  <textarea id="dictation-try" ref={practice} rows={2} aria-label="Practise here"
+                    placeholder={hasKey
+                      ? "Press Start dictation, or click here and hold your shortcut. Your words will appear here."
+                      : settings.shortcuts === "portal"
+                        ? settings.canConfigureShortcuts
+                          ? "Set a Dictate shortcut in Settings → Shortcuts, then hold it here and say something."
+                          : "Bind app.stenna.Stenna:dictate in your compositor, then hold it here and say something."
+                        : "Click here, press your dictate key, say something, and press it again."} />
+                  <small className="canvas-practice-note">Not saved. What you dictate also appears in Recent dictations.</small>
+                </div>
+              )}
 
-        <div className="try">
-          <div className="try-head">
-            <label htmlFor="dictation-try">Practise here</label>
-            <StartDictation overview={overview} box={practice} run={run} primary />
+              {pillStrip}
+
+              {inspector}
+
+              {commandBar}
+
+              <aside className="recents-shelf" aria-label="Recent dictations">
+                <div className="recents-shelf-head">
+                  <div className="recents-shelf-title">
+                    <h2>Recent dictations</h2>
+                    {dictations.length > 0 && <span className="modes-count">{dictations.length}</span>}
+                  </div>
+                  <button type="button" className="btn ghost" disabled={dictations.length === 0}
+                    onClick={() => run(api.clearDictations())}>
+                    Clear
+                  </button>
+                </div>
+                {dictations.length === 0 ? (
+                  <p className="recents-empty">Nothing yet. Your last 10 dictations appear here, so you can copy one again or test another mode on it.</p>
+                ) : (
+                  <ul className="recent recent-grid">
+                    {dictations.map((dictated) => (
+                      <RecentDictation key={dictated.id} dictated={dictated} modes={modes} busy={busy} run={run} />
+                    ))}
+                  </ul>
+                )}
+              </aside>
+
+              {(away.length > 0 || commandAway) && (
+                <section className="studio-privacy" aria-label="Where your words go">
+                  <div className="studio-privacy-row">
+                    <span className="studio-privacy-label is-local">
+                      <Lock size={13} aria-hidden="true" /> On this device
+                    </span>
+                    <span className="studio-privacy-list">
+                      {modes.filter(({ to }) => to === "thisDevice").map(({ mode }) => mode.name).join(", ") || "None"}
+                    </span>
+                  </div>
+                  <div className="studio-privacy-row">
+                    <span className="studio-privacy-label is-cloud">
+                      <Cloud size={13} aria-hidden="true" /> Leaves this device
+                    </span>
+                    <span className="studio-privacy-list">
+                      {[
+                        ...away.map(({ mode, to }) => `${mode.name} (${recipientName(to)})`),
+                        ...(commandAway ? [`Command mode (${recipientName(commandRecipient)})`] : []),
+                      ].join(", ")}
+                    </span>
+                  </div>
+                </section>
+              )}
+            </div>
           </div>
-          <textarea id="dictation-try" ref={practice}
-            placeholder={hasKey
-              ? "Press Start dictation, or click here and use your shortcut. Your words will appear here."
-              : settings.shortcuts === "portal"
-                ? settings.canConfigureShortcuts
-                  ? "Set a Dictate shortcut in Settings → Shortcuts, then hold it here and say something."
-                  : "Bind app.stenna.Stenna:dictate in your compositor, then hold it here and say something."
-                : "Click here, press your dictate key, say something, and press it again."} />
-          <small>This box is not saved. What you dictate also appears in Recent dictations.</small>
-        </div>
-
-        {away.length > 0 && (
-          <p className="privacy">
-            <Lock size={13} aria-hidden="true" />
-            <span>
-              These modes send the text away to be written: {away.map(({ mode, to }) => `${mode.name} (${sentTo(to).replace("Sent to ", "to ")})`).join(", ")}.
-            </span>
-          </p>
-        )}
-        </>} />
-        </div>
-        </div>
-      </main>
-    </>
+        </main>
+      </>
+    )} />
   );
 }
 

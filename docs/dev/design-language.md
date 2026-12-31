@@ -278,7 +278,8 @@ The People area shows every meeting where a speaker was given a name. Names matc
 
 ### Dictation modes
 
-- The list and the editor are on the Dictation page, not in Settings. Settings keeps what all modes share.
+- Modes live in Dictation's left sidebar (matching Meetings and People), with **Add a mode** in its header and **Import** and **Export** in its footer. On compact and phone layouts, a wrapping pill strip above the editor switches modes in one tap.
+- The main canvas puts the shortcut, privacy posture, **Start dictation**, and a collapsible practice box at the top, followed by the selected mode's two-column inline editor, an expandable **Command mode** strip, and a horizontal **Recent dictations** shelf below. Settings keeps what all modes share.
 - The editor has no Save button. Each choice is saved at once, and typing when it pauses.
 - The editor shows no example of the result, because a model's words cannot be promised. **Write again as…** tries a mode on something the user really said.
 - One picker chooses what runs a language model, on the left, and the model, on the right. A provider that is not ready stays in the list, with the reason and the way to fix it.

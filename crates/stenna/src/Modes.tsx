@@ -1,6 +1,9 @@
-// Dictation modes: the list on the Dictation page, and the editor of one.
+// Dictation modes: Modes live in the left sidebar (matching Meetings and
+// People), with a 2-column horizontal Mode Inspector in the main canvas that
+// fits a full mode without scrolling, a wrapping pill switcher on compact and
+// phone screens, and a compact expandable Command mode strip.
 // A mode is saved as it is changed, so there is no Save button.
-import { ChevronLeft, ChevronRight, Cloud, Download, Lock, Plus, TriangleExclamationPoint, Upload, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Cloud, Download, Lock, Plus, TriangleExclamationPoint, Upload, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { AppPicker, appKey } from "./AppPicker";
@@ -9,6 +12,7 @@ import { Confirm } from "./Confirm";
 import { ModelPair } from "./ModelPair";
 import { accounts, keepsCopyNotice, languageName, readinessText, useHarnesses } from "./providers";
 import { SettingsImportDialog, formatImportSummary, useSettingsTransfer } from "./SettingsTransfer";
+import { DrawerFoot, SideHead, useShell } from "./shell";
 import { appName, fileSize, keyLabel, percent, recipientName } from "./text";
 
 type Run = (request: Promise<unknown>) => void;
@@ -53,28 +57,44 @@ function send(change: SettingChange) {
   return sent;
 }
 
-type Screen = { at: "list" } | { at: "new" } | { at: "edit"; mode: DictationMode };
+type InspectorState = { kind: "edit"; id: number; initial?: DictationMode } | { kind: "new" };
 
-/** The modes, inside the rest of the Dictation page (`home`), which makes way while one is edited. */
-export function ModesArea({ overview, run, home }: { overview: Overview; run: Run; home: (modes: ReactNode) => ReactNode }) {
-  const [screen, setScreen] = useState<Screen>({ at: "list" });
+export type ModesSlots = {
+  sidebar: ReactNode;
+  pillStrip: ReactNode;
+  inspector: ReactNode;
+  commandBar: ReactNode;
+};
+
+/**
+ * Provides the Modes left sidebar, the compact/mobile wrapping pill switcher,
+ * the 2-column horizontal Mode Inspector, and the expandable Command mode strip.
+ */
+export function ModesArea({ overview, run, render }: {
+  overview: Overview;
+  run: Run;
+  render: (slots: ModesSlots) => ReactNode;
+}) {
+  const { setPane, layout } = useShell();
   const { modes } = overview.settings.dictation;
-  const back = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const was = useRef(screen);
-  // The control that had focus is gone, so the next one to use gets it.
-  useEffect(() => {
-    const left = was.current;
-    if (left === screen) return;
-    was.current = screen;
-    if (screen.at !== "list") {
-      back.current?.closest(".note-scroll")?.scrollTo({ top: 0 });
-      back.current?.focus();
-    } else {
-      const row = left.at === "edit" ? list.current?.querySelector<HTMLElement>(`[data-mode="${left.mode.id}"]`) : null;
-      (row ?? list.current?.querySelector<HTMLElement>("button"))?.focus();
-    }
-  }, [screen]);
+  const fallbackId = modes[0]?.mode.id ?? 0;
+  const [inspector, setInspector] = useState<InspectorState>({ kind: "edit", id: fallbackId });
+
+  // If the selected mode was deleted elsewhere, fall back to Everyday.
+  const activeMode = inspector.kind === "edit"
+    ? modes.find(({ mode }) => mode.id === inspector.id)?.mode ?? inspector.initial ?? modes[0]?.mode
+    : undefined;
+  const selectedId = inspector.kind === "edit" ? (activeMode?.id ?? fallbackId) : null;
+
+  function selectMode(mode: DictationMode) {
+    setInspector({ kind: "edit", id: mode.id });
+    if (layout !== "wide") setPane("main");
+  }
+
+  function startAdd() {
+    setInspector({ kind: "new" });
+    if (layout !== "wide") setPane("main");
+  }
 
   function add(starter: Starter) {
     const everyday = modes[0]!.mode;
@@ -89,45 +109,74 @@ export function ModesArea({ overview, run, home }: { overview: Overview; run: Ru
       id: Math.max(...used) + 1, name, language: modelFor(starter.mode.way, everyday.language, overview.models.cleanup),
     };
     run(send({ kind: "saveMode", mode }));
-    setScreen({ at: "edit", mode });
+    setInspector({ kind: "edit", id: mode.id, initial: mode });
   }
 
-  if (screen.at === "list") {
-    return home(
-      <div ref={list}>
-        <ModeList overview={overview} add={() => setScreen({ at: "new" })} edit={(mode) => setScreen({ at: "edit", mode })} />
-        <CommandMode overview={overview} run={run} />
-      </div>,
-    );
-  }
-  const backButton = (
-    <button ref={back} type="button" className="btn ghost mode-back" onClick={() => setScreen({ at: "list" })}>
-      <ChevronLeft size={15} aria-hidden="true" /> Dictation
-    </button>
+  const sidebar = (
+    <ModesSidebar
+      overview={overview}
+      selectedId={selectedId}
+      adding={inspector.kind === "new"}
+      select={selectMode}
+      add={startAdd}
+    />
   );
-  if (screen.at === "new") {
-    return (
-      <>
-        {backButton}
-        <h1 className="mode-title">Add a mode</h1>
-        <p className="lead">Pick the closest one. You can change everything after.</p>
-        <ul className="mode-list">
-          {starters.map((starter) => (
-            <li key={starter.name}>
-              <button type="button" onClick={() => add(starter)}>
-                <span><strong>{starter.name}</strong><small>{starter.about}</small></span>
-                <ChevronRight size={16} aria-hidden="true" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      </>
-    );
-  }
-  return (
-    <ModeEditor key={screen.mode.id} initial={screen.mode} overview={overview} run={run} back={backButton}
-      leave={() => setScreen({ at: "list" })} />
+
+  const pillStrip = (
+    <ModePillStrip
+      modes={modes}
+      selectedId={selectedId}
+      adding={inspector.kind === "new"}
+      select={selectMode}
+      add={startAdd}
+    />
   );
+
+  const inspectorNode = (
+    <div className="modes-inspector">
+      {inspector.kind === "new" ? (
+        <div className="mode-starters">
+          <div className="mode-starters-head">
+            <div>
+              <h2>Add a mode</h2>
+              <p className="mode-note">Pick the closest starting point. You can change everything after.</p>
+            </div>
+            <button type="button" className="btn ghost" onClick={() => setInspector({ kind: "edit", id: fallbackId })}>
+              Cancel
+            </button>
+          </div>
+          <ul className="starter-grid">
+            {starters.map((starter) => (
+              <li key={starter.name}>
+                <button type="button" onClick={() => add(starter)}>
+                  <span>
+                    <strong>{starter.name}</strong>
+                    <small>{starter.about}</small>
+                  </span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : activeMode ? (
+        <ModeEditor
+          key={activeMode.id}
+          initial={activeMode}
+          overview={overview}
+          run={run}
+          onDeleted={() => setInspector({ kind: "edit", id: fallbackId })}
+        />
+      ) : null}
+    </div>
+  );
+
+  return render({
+    sidebar,
+    pillStrip,
+    inspector: inspectorNode,
+    commandBar: <CommandMode overview={overview} run={run} />,
+  });
 }
 
 /** What a mode does, in a few words. */
@@ -143,7 +192,13 @@ function describe({ way, style, language }: DictationMode): string {
   ].filter(Boolean).join(" · ");
 }
 
-function ModeList({ overview, add, edit }: { overview: Overview; add: () => void; edit: (mode: DictationMode) => void }) {
+function ModesSidebar({ overview, selectedId, adding, select, add }: {
+  overview: Overview;
+  selectedId: number | null;
+  adding: boolean;
+  select: (mode: DictationMode) => void;
+  add: () => void;
+}) {
   const { settings, models } = overview;
   const { modes, keepPicked } = settings.dictation;
   const { list: known } = useHarnesses(false);
@@ -155,63 +210,114 @@ function ModeList({ overview, add, edit }: { overview: Overview; add: () => void
   ].filter(Boolean).join(" + ");
 
   return (
-    <section className="modes-list">
-      <div className="doc-head">
-        <h2>Modes</h2>
-        <div className="doc-head-acts">
-          <button type="button" className="btn ghost" disabled={busy} onClick={() => void runPickImport()}>
-            <Upload size={14} aria-hidden="true" /> Import
-          </button>
-          <button type="button" className="btn ghost" disabled={busy} onClick={() => void runExport({
-            includeSettings: false,
-            includeModes: true,
-            includeWordList: false,
-            appearance: null,
-            reading: null,
-          }, "modes")}>
-            <Download size={14} aria-hidden="true" /> Export
-          </button>
-          <button type="button" className="btn" onClick={add}><Plus size={15} aria-hidden="true" /> Add a mode</button>
-        </div>
+    <aside className="library modes-sidebar" aria-label="Modes">
+      <SideHead title="Modes">
+        <button type="button" className="btn" aria-pressed={adding} onClick={add}>
+          <Plus size={14} aria-hidden="true" /> Add a mode
+        </button>
+      </SideHead>
+
+      <div className="library-scroll">
+        {status !== undefined && <p className="transfer-status side-msg" role="status">{status}</p>}
+        {problem !== undefined && <p className="setting-problem side-msg" role="alert">{problem}</p>}
+        <SettingsImportDialog
+          preview={preview}
+          scope="modes"
+          onClose={() => setPreview(null)}
+          onImported={(result) => {
+            setStatus(formatImportSummary(result));
+            if (result.warnings.length > 0) setProblem(result.warnings.join(" "));
+          }}
+        />
+
+        <ul className="mode-list" aria-label="Dictation modes">
+          {modes.map((info) => {
+            const active = selectedId === info.mode.id;
+            return (
+              <li key={info.mode.id}>
+                <button type="button" data-mode={info.mode.id} aria-current={active ? "true" : undefined}
+                  onClick={() => select(info.mode)}>
+                  <div className="mode-row-top">
+                    <span className="mode-row-name">
+                      <strong>{info.mode.name}</strong>
+                      {info.everyday && <span className="mode-default-tag">Default</span>}
+                    </span>
+                    <span className={info.to === "thisDevice" ? "dest-pill is-local" : "dest-pill is-cloud"}>
+                      {info.to === "thisDevice"
+                        ? <><Lock size={11} aria-hidden="true" /> On device</>
+                        : <><Cloud size={11} aria-hidden="true" /> {recipientName(info.to)}</>}
+                    </span>
+                  </div>
+                  <small className="mode-row-desc">{describe(info.mode)}</small>
+                  <small className="mode-row-models">{modelsOf(info)}</small>
+                  <div className="mode-row-apps">
+                    {info.everyday ? (
+                      <span className="app-chip is-fallback">Everywhere else</span>
+                    ) : info.apps.length > 0 ? (
+                      info.apps.map((app) => <span key={app} className="app-chip">{appName(app)}</span>)
+                    ) : (
+                      <span className="app-chip is-manual">When you pick it</span>
+                    )}
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+
+        <p className="mode-note side-mode-note">
+          The app you are in picks the mode. To {keepPicked ? "pick another" : "use another one once"},{" "}
+          {settings.shortcuts === "external" ? <>bind a key to <code>stenna change-mode</code> and press it</>
+            : keys !== "" ? <>press <kbd>{keys}</kbd></>
+            : "click the mode’s name on the overlay"} while you talk.
+        </p>
       </div>
-      {status !== undefined && <p className="transfer-status" role="status">{status}</p>}
-      {problem !== undefined && <p className="setting-problem" role="alert">{problem}</p>}
-      <SettingsImportDialog
-        preview={preview}
-        scope="modes"
-        onClose={() => setPreview(null)}
-        onImported={(result) => {
-          setStatus(formatImportSummary(result));
-          if (result.warnings.length > 0) setProblem(result.warnings.join(" "));
-        }}
-      />
-      <ul className="mode-list">
-        {modes.map((info) => (
-          <li key={info.mode.id}>
-            <button type="button" data-mode={info.mode.id} onClick={() => edit(info.mode)}>
-              <span>
-                <strong>{info.mode.name}</strong>
-                <small>{describe(info.mode)}</small>
-                <small>
-                  {modelsOf(info)}
-                  {info.to !== "thisDevice" && <Cloud size={13} role="img" aria-label="Leaves this device" />}
-                </small>
-              </span>
-              <span className="where">
-                {info.everyday ? "Everywhere else" : info.apps.map(appName).join(", ") || "When you pick it"}
-              </span>
-              <ChevronRight size={16} aria-hidden="true" />
-            </button>
-          </li>
-        ))}
-      </ul>
-      <p className="mode-note">
-        The app you are in picks the mode. To {keepPicked ? "pick another" : "use another one once"},{" "}
-        {settings.shortcuts === "external" ? <>bind a key to <code>stenna change-mode</code> and press it</>
-          : keys !== "" ? <>press <kbd>{keys}</kbd></>
-          : "click the mode’s name on the overlay"} while you talk.
-      </p>
-    </section>
+
+      <div className="side-foot modes-side-foot">
+        <button type="button" className="btn ghost" disabled={busy} onClick={() => void runPickImport()}>
+          <Upload size={14} aria-hidden="true" /> Import
+        </button>
+        <button type="button" className="btn ghost" disabled={busy} onClick={() => void runExport({
+          includeSettings: false,
+          includeModes: true,
+          includeWordList: false,
+          appearance: null,
+          reading: null,
+        }, "modes")}>
+          <Download size={14} aria-hidden="true" /> Export
+        </button>
+      </div>
+      <DrawerFoot />
+    </aside>
+  );
+}
+
+/** Compact/mobile wrapping pill switcher so every mode stays one tap away without clipping. */
+function ModePillStrip({ modes, selectedId, adding, select, add }: {
+  modes: readonly ModeInfo[];
+  selectedId: number | null;
+  adding: boolean;
+  select: (mode: DictationMode) => void;
+  add: () => void;
+}) {
+  return (
+    <nav className="mode-pill-strip" aria-label="Switch mode">
+      {modes.map((info) => {
+        const active = selectedId === info.mode.id;
+        return (
+          <button key={info.mode.id} type="button" className="mode-pill-btn"
+            aria-current={active ? "true" : undefined} onClick={() => select(info.mode)}>
+            <span>{info.mode.name}</span>
+            {info.to === "thisDevice"
+              ? <Lock size={12} aria-hidden="true" className="pill-ico is-local" />
+              : <Cloud size={12} aria-hidden="true" className="pill-ico is-cloud" />}
+          </button>
+        );
+      })}
+      <button type="button" className="mode-pill-btn is-add" aria-pressed={adding} onClick={add}>
+        <Plus size={13} aria-hidden="true" /> New
+      </button>
+    </nav>
   );
 }
 
@@ -267,12 +373,11 @@ function useDraft(initial: DictationMode, saved: DictationMode | undefined, run:
   return { draft, edit, save, discard };
 }
 
-function ModeEditor({ initial, overview, run, back, leave }: {
+function ModeEditor({ initial, overview, run, onDeleted }: {
   initial: DictationMode;
   overview: Overview;
   run: Run;
-  back: ReactNode;
-  leave: () => void;
+  onDeleted: () => void;
 }) {
   const { models, settings } = overview;
   const { modes } = settings.dictation;
@@ -300,129 +405,147 @@ function ModeEditor({ initial, overview, run, back, leave }: {
 
   return (
     <div className="mode-editor">
-      <div className="doc-head">
-        {back}
+      <div className="mode-editor-head">
+        <div className="mode-editor-title">
+          <input className="mode-name" aria-label="Mode name" value={draft.name} maxLength={40}
+            onChange={({ currentTarget }) => edit({ name: currentTarget.value }, true)}
+            onBlur={() => {
+              if (draft.name.trim() === "") edit({ name: info?.mode.name ?? initial.name });
+              else save();
+            }} />
+          <div className="mode-editor-meta">
+            {info?.everyday && <span className="mode-default-tag">Default</span>}
+            <span className={way === "exact" || !info || info.to === "thisDevice" ? "dest-pill is-local" : "dest-pill is-cloud"}>
+              {way === "exact" || !info || info.to === "thisDevice"
+                ? <><Lock size={11} aria-hidden="true" /> On this device</>
+                : <><Cloud size={11} aria-hidden="true" /> Sent to {recipientName(info.to)}</>}
+            </span>
+            <span className="mode-editor-sub">
+              {info?.everyday ? "All other apps" : info && info.apps.length > 0 ? `Automatic in ${info.apps.map(appName).join(", ")}` : "Picked manually while talking"}
+            </span>
+          </div>
+        </div>
         {info?.everyday !== true && (
           <button type="button" className="btn ghost" onClick={() => setDeleting(true)}>Delete mode</button>
         )}
       </div>
-      <input className="mode-name" aria-label="Mode name" value={draft.name} maxLength={40}
-        onChange={({ currentTarget }) => edit({ name: currentTarget.value }, true)}
-        onBlur={() => {
-          if (draft.name.trim() === "") edit({ name: info?.mode.name ?? initial.name });
-          else save();
-        }} />
 
-      <section>
-        <h2>Models</h2>
-        <ModelPair models={models} run={run}
-          // A mode nobody has picked a voice model for uses the meetings' one.
-          voice={{ value: draft.voice ?? models.inUse, choose: (voice) => edit({ voice }) }}
-          language={{
-            value: language,
-            unused: way === "exact" ? "Not used for exact words" : undefined,
-            follow: way === "instructions",
-            choose: (to) => {
-              if (to === null) return;
-              edit({ language: to });
-              setSwitched(undefined);
-            },
-          }}>
-          {voice && !voice.installed && <MissingModel model={voice} overview={overview} run={run} />}
-          {way !== "exact" && <Destination runsOn={language.runsOn} elsewhere={info?.to === "anotherComputer"} />}
-          {way !== "exact" && onDevice && !onDevice.installed && <MissingModel model={onDevice} overview={overview} run={run} />}
-          {way !== "exact" && harness && harness.readiness.kind !== "ready" && (
-            <p className="mode-missing">
-              <TriangleExclamationPoint size={14} aria-hidden="true" />
-              <span>{harness.name}: {readinessText(harness.readiness).toLowerCase()}. Until that is fixed, Stenna pastes your exact words.</span>
-            </p>
-          )}
-          {switched && <p className="mode-note" role="status">{switched}</p>}
-        </ModelPair>
-      </section>
+      <div className="mode-editor-cols">
+        <div className="mode-editor-col">
+          <section>
+            <h3>Models</h3>
+            <ModelPair models={models} run={run}
+              // A mode nobody has picked a voice model for uses the meetings' one.
+              voice={{ value: draft.voice ?? models.inUse, choose: (voice) => edit({ voice }) }}
+              language={{
+                value: language,
+                unused: way === "exact" ? "Not used for exact words" : undefined,
+                follow: way === "instructions",
+                choose: (to) => {
+                  if (to === null) return;
+                  edit({ language: to });
+                  setSwitched(undefined);
+                },
+              }}>
+              {voice && !voice.installed && <MissingModel model={voice} overview={overview} run={run} />}
+              {way !== "exact" && <Destination runsOn={language.runsOn} elsewhere={info?.to === "anotherComputer"} />}
+              {way !== "exact" && onDevice && !onDevice.installed && <MissingModel model={onDevice} overview={overview} run={run} />}
+              {way !== "exact" && harness && harness.readiness.kind !== "ready" && (
+                <p className="mode-missing">
+                  <TriangleExclamationPoint size={14} aria-hidden="true" />
+                  <span>{harness.name}: {readinessText(harness.readiness).toLowerCase()}. Until that is fixed, Stenna pastes your exact words.</span>
+                </p>
+              )}
+              {switched && <p className="mode-note" role="status">{switched}</p>}
+            </ModelPair>
+          </section>
 
-      <section>
-        <h2>Apps</h2>
-        {info?.everyday
-          ? <p className="mode-note">Default for all other apps.</p>
-          : <ModeApps id={draft.id} modes={modes} everyday={everyday.name} run={run} />}
-      </section>
-
-      <section>
-        <h2>Cleanup</h2>
-        <div className="seg" role="group" aria-label="Cleanup">
-          {ways.map(({ id, name }) => (
-            <button key={id} type="button" aria-pressed={way === id} onClick={() => chooseWay(id)}>{name}</button>
-          ))}
+          <section>
+            <h3>Apps</h3>
+            {info?.everyday
+              ? <p className="mode-note">Default for all other apps.</p>
+              : <ModeApps id={draft.id} modes={modes} everyday={everyday.name} run={run} />}
+          </section>
         </div>
-        <p className="mode-note">{ways.find(({ id }) => id === way)?.about}</p>
-        {way === "tidy" && (
-          <div>
-            <div className="field">
-              <div>
-                <strong>Style</strong>
-              </div>
-              <div className="seg" role="group" aria-label="Style">
-                {stylings.map(({ id, name }) => (
-                  <button key={id} type="button" aria-pressed={style.styling === id} onClick={() => restyle({ styling: id })}>{name}</button>
-                ))}
-              </div>
-            </div>
-            <div className="field">
-              <div>
-                <strong>Make lists</strong>
-                <small>{plain ? "This language model does not make lists." : "Turns three or more items into bullet points."}</small>
-              </div>
-              <button type="button" className="toggle" role="switch" aria-label="Make lists" disabled={plain}
-                aria-checked={!plain && style.structure === "lists"}
-                onClick={() => restyle({ structure: style.structure === "lists" ? "prose" : "lists" })} />
-            </div>
-            <div className="field">
-              <div>
-                <strong>Write as an email</strong>
-                <small>{plain ? "This language model does not lay out emails." : "Puts the greeting and sign-off on separate lines."}</small>
-              </div>
-              <button type="button" className="toggle" role="switch" aria-label="Write as an email" disabled={plain}
-                aria-checked={!plain && style.context === "email"}
-                onClick={() => restyle({ context: style.context === "email" ? "general" : "email" })} />
-            </div>
-          </div>
-        )}
-        {way === "instructions" && (
-          <div className="mode-instructions">
-            <label htmlFor={instructionsId}>Instructions</label>
-            <textarea id={instructionsId} value={draft.instructions} rows={4} onBlur={save}
-              placeholder="For example: Turn what I say into one to-do. Start with who does it."
-              onChange={({ currentTarget }) => edit({ instructions: currentTarget.value }, true)} />
-            {draft.instructions.trim() === "" && <small>Until you write some, this mode types your exact words.</small>}
-          </div>
-        )}
-      </section>
 
-      <section>
-        <div>
+        <div className="mode-editor-col">
+          <section>
+            <h3>Cleanup</h3>
+            <div className="seg" role="group" aria-label="Cleanup">
+              {ways.map(({ id, name }) => (
+                <button key={id} type="button" aria-pressed={way === id} onClick={() => chooseWay(id)}>{name}</button>
+              ))}
+            </div>
+            <p className="mode-note">{ways.find(({ id }) => id === way)?.about}</p>
+            {way === "tidy" && (
+              <div className="mode-card">
+                <div className="field">
+                  <div>
+                    <strong>Style</strong>
+                  </div>
+                  <div className="seg" role="group" aria-label="Style">
+                    {stylings.map(({ id, name }) => (
+                      <button key={id} type="button" aria-pressed={style.styling === id} onClick={() => restyle({ styling: id })}>{name}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="field">
+                  <div>
+                    <strong>Make lists</strong>
+                    <small>{plain ? "This language model does not make lists." : "Turns three or more items into bullet points."}</small>
+                  </div>
+                  <button type="button" className="toggle" role="switch" aria-label="Make lists" disabled={plain}
+                    aria-checked={!plain && style.structure === "lists"}
+                    onClick={() => restyle({ structure: style.structure === "lists" ? "prose" : "lists" })} />
+                </div>
+                <div className="field">
+                  <div>
+                    <strong>Write as an email</strong>
+                    <small>{plain ? "This language model does not lay out emails." : "Puts the greeting and sign-off on separate lines."}</small>
+                  </div>
+                  <button type="button" className="toggle" role="switch" aria-label="Write as an email" disabled={plain}
+                    aria-checked={!plain && style.context === "email"}
+                    onClick={() => restyle({ context: style.context === "email" ? "general" : "email" })} />
+                </div>
+              </div>
+            )}
+            {way === "instructions" && (
+              <div className="mode-instructions">
+                <label htmlFor={instructionsId}>Instructions</label>
+                <textarea id={instructionsId} value={draft.instructions} rows={4} onBlur={save}
+                  placeholder="For example: Turn what I say into one to-do. Start with who does it."
+                  onChange={({ currentTarget }) => edit({ instructions: currentTarget.value }, true)} />
+                {draft.instructions.trim() === "" && <small>Until you write some, this mode types your exact words.</small>}
+              </div>
+            )}
+          </section>
+
           {way !== "exact" && (language.runsOn === "claude" || language.runsOn === "codex") && (
-            <div className="field">
-              <div>
-                <strong>Thinking</strong>
-                <small>Lower is faster.</small>
+            <section>
+              <div className="mode-card">
+                <div className="field">
+                  <div>
+                    <strong>Thinking</strong>
+                    <small>Lower is faster.</small>
+                  </div>
+                  <div className="seg" role="group" aria-label="Thinking">
+                    {thinkingLevels.map(({ id, name }) => (
+                      <button key={id} type="button" aria-pressed={language.thinking === id}
+                        onClick={() => edit({ language: { ...language, thinking: id } })}>{name}</button>
+                    ))}
+                  </div>
+                </div>
               </div>
-              <div className="seg" role="group" aria-label="Thinking">
-                {thinkingLevels.map(({ id, name }) => (
-                  <button key={id} type="button" aria-pressed={language.thinking === id}
-                    onClick={() => edit({ language: { ...language, thinking: id } })}>{name}</button>
-                ))}
-              </div>
-            </div>
+            </section>
           )}
         </div>
-      </section>
+      </div>
 
       <Confirm open={deleting} setOpen={setDeleting} title={`Delete ${draft.name}?`} action="Delete mode"
         confirm={() => {
           discard();
           run(send({ kind: "deleteMode", id: draft.id }));
-          leave();
+          onDeleted();
         }}>
         {info && info.apps.length > 0
           ? `Dictation in ${info.apps.map(appName).join(", ")} will use ${everyday.name} again.`
@@ -432,41 +555,69 @@ function ModeEditor({ initial, overview, run, back, leave }: {
   );
 }
 
-/** Command mode (#82): the language model that rewrites selected text as a spoken instruction asks. */
+/** Command mode (#82): compact expandable strip showing shortcut, model and privacy at a glance. */
 function CommandMode({ overview, run }: { overview: Overview; run: Run }) {
   const { models, settings } = overview;
   const { commandModel: chosen, commandRecipient: to } = settings.dictation;
   const keys = keyLabel(settings.command.keys);
+  const { list: known } = useHarnesses(false);
+  const [open, setOpen] = useState(false);
   const choose = (language: LanguageModel | null) => run(send({ kind: "commandModel", language }));
+  const summary = chosen === null ? "Off" : languageName(chosen, models.cleanup, known);
+
   return (
     <section className="command-mode" aria-labelledby="command-mode">
-      <h2 id="command-mode">Command mode</h2>
-      <p className="mode-note">
-        Select text, {keys !== "" && settings.shortcuts !== "external" ? <>press <kbd>{keys}</kbd>, </> : ""}and say how to
-        change it. {chosen === null ? "Choose a language model to turn it on." : ""}
-      </p>
-      <ModelPair models={models} run={run}
-        language={{ value: chosen, follow: true, canTurnOff: true, choose }}>
-        {chosen !== null && (
-          <small className="dest">
-            {to === "thisDevice"
-              ? <><Lock size={13} aria-hidden="true" /> Your selected text stays on this device.</>
-              : <><Cloud size={13} aria-hidden="true" /> Your selected text is sent to {recipientName(to)}.</>}
-          </small>
-        )}
-      </ModelPair>
-      {chosen !== null && (chosen.runsOn === "claude" || chosen.runsOn === "codex") && (
-        <div className="field">
-          <div>
-            <strong>Thinking</strong>
-            <small>Lower is faster.</small>
-          </div>
-          <div className="seg" role="group" aria-label="Command mode thinking">
-            {thinkingLevels.map(({ id, name }) => (
-              <button key={id} type="button" aria-pressed={chosen.thinking === id}
-                onClick={() => choose({ ...chosen, thinking: id })}>{name}</button>
-            ))}
-          </div>
+      <button type="button" className="command-bar" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+        <span className="command-bar-left">
+          <h2 id="command-mode">Command mode</h2>
+          <span className="command-bar-hint">
+            Select text{keys !== "" && settings.shortcuts !== "external" ? <>, press <kbd>{keys}</kbd></> : ""} · {summary}
+          </span>
+        </span>
+        <span className="command-bar-right">
+          {chosen !== null && (
+            <span className={to === "thisDevice" ? "dest-pill is-local" : "dest-pill is-cloud"}>
+              {to === "thisDevice"
+                ? <><Lock size={11} aria-hidden="true" /> On device</>
+                : <><Cloud size={11} aria-hidden="true" /> {recipientName(to)}</>}
+            </span>
+          )}
+          <ChevronDown size={16} aria-hidden="true" className={open ? "chev is-open" : "chev"} />
+        </span>
+      </button>
+
+      {open && (
+        <div className="command-body">
+          <p className="mode-note">
+            Select text, {keys !== "" && settings.shortcuts !== "external" ? <>press <kbd>{keys}</kbd>, </> : ""}and say how to
+            change it. {chosen === null ? "Choose a language model to turn it on." : ""}
+          </p>
+          <ModelPair models={models} run={run}
+            language={{ value: chosen, follow: true, canTurnOff: true, choose }}>
+            {chosen !== null && (
+              <small className="dest">
+                {to === "thisDevice"
+                  ? <><Lock size={13} aria-hidden="true" /> Your selected text stays on this device.</>
+                  : <><Cloud size={13} aria-hidden="true" /> Your selected text is sent to {recipientName(to)}.</>}
+              </small>
+            )}
+          </ModelPair>
+          {chosen !== null && (chosen.runsOn === "claude" || chosen.runsOn === "codex") && (
+            <div className="mode-card">
+              <div className="field">
+                <div>
+                  <strong>Thinking</strong>
+                  <small>Lower is faster.</small>
+                </div>
+                <div className="seg" role="group" aria-label="Command mode thinking">
+                  {thinkingLevels.map(({ id, name }) => (
+                    <button key={id} type="button" aria-pressed={chosen.thinking === id}
+                      onClick={() => choose({ ...chosen, thinking: id })}>{name}</button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </section>
