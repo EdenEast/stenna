@@ -6,7 +6,7 @@ This README is for working on the app. For what it does, see the [user guide](..
 
 ## Run
 
-You need Node.js 22.12+ (or 20.19+), WebView2 on Windows (part of Windows 11), and the [prerequisites](../../docs/dev/development.md#prerequisites) for the rest of Stenna. From the repository root, `just run` builds and starts it, and `just build` only builds it. `just run-debug` and `just build-debug` do the same in debug mode.
+You need Node.js 22.12+ (or 20.19+), WebView2 on Windows (part of Windows 11), and the [prerequisites](../../docs/dev/development.md#prerequisites) for the rest of Stenna. From the repository root, `just run` builds and starts it, and `just build` only builds it. `just run-debug` and `just build-debug` do the same in debug mode. Debug builds, `tauri dev` included, [keep their own data](../../docs/dev/development.md#debug-builds-keep-their-own-data).
 
 Without `just`, from this folder:
 
@@ -22,7 +22,7 @@ For development, with the page reloading as you edit:
 npm.cmd run tauri -- dev
 ```
 
-Only one copy can open a data folder at a time, so two engines cannot interrupt each other's recordings. Set `STENNA_DATA_DIR` to run a test copy beside your own; see [Run without your own meetings](../../docs/dev/development.md#run-without-your-own-meetings).
+Only one copy can open a data folder at a time, so two engines cannot interrupt each other's recordings. A debug build runs beside your release copy. Set `STENNA_DATA_DIR` to use any other folder; see [Run without your own meetings](../../docs/dev/development.md#run-without-your-own-meetings).
 
 ## Run on macOS
 
@@ -54,7 +54,7 @@ What differs from Windows:
 - The shortcuts are the same, with ⌃⌥ for `Ctrl+Alt`. Paste last is ⌃⌥V.
 - Text is always pasted with ⌘V. On a Dvorak layout the wrong key is pressed, so choose **Copy only** there.
 - Every build is signed for this Mac only, and differently each time. After a new build macOS may ignore the Accessibility permission although its switch is on. Remove Stenna from that list and add it again. To avoid that, make a code signing certificate in Keychain Access and put its name in `APPLE_SIGNING_IDENTITY` when you build.
-- The logs are in `~/Library/Application Support/stenna/logs/stenna.log`.
+- The logs are in `~/Library/Application Support/stenna/logs/stenna.log`, or under `stenna-debug` for a debug build.
 
 ### First try
 
