@@ -377,9 +377,18 @@ try {
   await prepNotes.click();
   await page.keyboard.insertText("Agenda: phones");
   await shot(page, "desk-prepare");
+  // Today on your calendar folds away, and stays folded.
+  const todayToggle = page.getByRole("button", { name: /^Today on your calendar/ });
+  const startRoadmap = page.getByRole("button", { name: "Start recording Roadmap sync" });
+  await todayToggle.click();
+  await startRoadmap.waitFor({ state: "hidden" });
+  await shot(page, "desk-prepare-folded");
   await page.reload();
   await page.getByRole("button", { name: "New meeting" }).click();
   assert.equal(await noteText(prepNotes), "Agenda: phones");
+  assert.equal(await todayToggle.getAttribute("aria-expanded"), "false");
+  await todayToggle.click();
+  await startRoadmap.waitFor();
   await page.getByRole("button", { name: "Start recording", exact: true }).first().click();
   await page.getByRole("heading", { name: "Beta planning", exact: true }).waitFor();
   assert.equal(await noteText(notes), "Agenda: phones");

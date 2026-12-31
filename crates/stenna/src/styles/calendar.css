@@ -646,6 +646,22 @@
 .home-cal-sec { display: grid; gap: 8px; width: 100%; }
 .home-cal-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .home-cal-hd h2 { font: 600 18px var(--sans); margin: 0; }
+.home-cal-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -4px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--rc);
+  background: none;
+  color: var(--t);
+  font: inherit;
+}
+.home-cal-toggle:hover { background: var(--sunk); }
+.home-cal-toggle svg { color: var(--t2); transition: transform .15s; }
+.home-cal-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.home-cal-toggle small { font-size: 13px; font-weight: 400; color: var(--t2); }
 .home-cal-list { border-top: 1px solid var(--ln); }
 .home-cal-row {
   border-bottom: 1px solid var(--ln);

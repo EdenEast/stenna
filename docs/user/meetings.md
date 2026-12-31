@@ -8,7 +8,10 @@ The experimental Android app records the phone's microphone only, for meetings i
 
 - Choose **New** above the meeting list to prepare a meeting. Give it a title and write down what to bring.
 - Both move into the meeting when you start recording.
-- **Models for new meetings** shows the voice model that transcribes, and the language model that writes the summary. Change them here. See [Models](models.md#choose-a-model).
+- Under the title, small buttons show what is recorded, the voice model that transcribes, and the language model that writes the summary. Click one to change it. See [Models](models.md#choose-a-model).
+- A language model marked **cloud** sends the transcript to its provider.
+- If the voice model is still downloading, its button turns amber and shows how far it has got. **Start recording** works once it is done.
+- Hover over **Start recording** to see its shortcut.
 - With a calendar connected, untitled meetings are named after the matching event. See [Calendar](#calendar).
 
 ## Record
@@ -115,6 +118,7 @@ Search finds titles, transcripts and notes.
 Connect a calendar in **Settings → Calendar**. This is desktop only. It can be a local `.ics` file, or a subscription link that starts with `https://`.
 
 - The **Calendar** screen shows your events next to your recordings.
+- **New meeting** lists what is left of today at the bottom of the page. Click **Today on your calendar** to fold the list away. Stenna remembers your choice.
 - On the day of an event, choose **Start recording** on it to record it with the event's title.
 - A finished recording with no title takes the name of the event it overlaps most. If two events with different titles overlap it about equally, it stays untitled.
 - Titles you type are never replaced.

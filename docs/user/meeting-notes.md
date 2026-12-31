@@ -6,7 +6,7 @@ Summaries are off until you choose a language model to write them.
 
 ## Choose a language model
 
-Choose it under **New meeting**, in **Models for new meetings**. You can also choose one for a single meeting when you write its summary.
+Choose it under **New meeting**, with the language model button under the title. You can also choose one for a single meeting when you write its summary.
 
 These can write summaries:
 

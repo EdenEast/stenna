@@ -1,7 +1,7 @@
 /* ---------- written notes (V13 calm prose) ---------- */
 /* Metadata, then Summary, then My notes, each set off by a rule (#31). */
 .written { display: grid; gap: 14px; padding-top: 18px; border-top: 1px solid var(--ln); }
-.note-doc:not(.prepare) .my-notes { padding-top: 18px; border-top: 1px solid var(--ln); }
+.my-notes { padding-top: 18px; border-top: 1px solid var(--ln); }
 .notes-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .notes-head .btn, .transcript-model .btn { color: var(--t2); font-weight: 450; }
 .notes-outdated { font-size: 14px; color: var(--warn); }
