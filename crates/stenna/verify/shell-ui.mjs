@@ -155,8 +155,11 @@ let browser;
 try {
   await server.listen();
   browser = await launchBrowser();
+  // Starts the page's clock at 8:00, before the calendar's events today, whenever the tests run.
+  const atEight = (page) => page.clock.install({ time: new Date(2026, 6, 15, 8) });
   const open = async (options) => {
     const page = await browser.newPage(options);
+    await atEight(page);
     page.setDefaultTimeout(5000);
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
@@ -532,6 +535,7 @@ try {
   /* ---------- phone ---------- */
   const context = await browser.newContext({ viewport: { width: 390, height: 820 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
   const phone = await context.newPage();
+  await atEight(phone);
   phone.setDefaultTimeout(5000);
   phone.on("pageerror", (error) => errors.push(error.message));
   await phone.route("**/src/api.ts", (route) => route.fulfill({ contentType: "application/javascript",
