@@ -641,6 +641,10 @@ dictating: LiveDictation | null,
  */
 showWelcome: boolean, 
 /**
+ * Setup was never finished or skipped.
+ */
+firstSetup: boolean, 
+/**
  * Setup guide is open in non-destructive preview mode (`--welcome-preview`).
  */
 welcomePreview: boolean, update: Update, };

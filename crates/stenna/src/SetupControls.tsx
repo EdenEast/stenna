@@ -233,7 +233,7 @@ export function ShortcutControl({ which, name, setting, mode, canConfigure, conf
   if (mode === "external") {
     return (
       <small style={{ maxWidth: 280 }}>
-        Wayland gives shortcuts to your desktop. Bind a key there to <code>stenna {command}</code>, such as {setting.defaultKeys}.
+        Bind a key to <code>stenna {command}</code> in your desktop’s settings, such as {setting.defaultKeys}.
       </small>
     );
   }

@@ -65,7 +65,7 @@ Download Stenna from the [Releases page](https://github.com/EdenEast/stenna/rele
 - **Windows:** `Stenna_<version>_x64-setup.exe`. The installer is not signed yet, so SmartScreen may warn you. Choose **More info**, then **Run anyway**.
 - **Linux:** `Stenna_<version>_amd64.AppImage`. It needs glibc 2.39 or newer, such as Ubuntu 24.04. Make it executable with `chmod +x`, then run it.
 
-On first run, the setup guide offers to download the speech models. The default setup is about 850 MB.
+On first run, the setup guide offers to download the models. The default ones are about 1.3 GB.
 
 See [Install Stenna](docs/user/install.md) for more detail.
 

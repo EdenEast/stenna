@@ -381,6 +381,12 @@ pub fn cancel_model_download(shell: State<'_, Shell>) {
     shell.cancel_model_download();
 }
 
+/// Forgets the download that failed.
+#[tauri::command(async)]
+pub fn dismiss_failed_download(shell: State<'_, Shell>) {
+    shell.change(crate::state::AppState::dismiss_failed_download);
+}
+
 /// The window asks the user first.
 #[tauri::command(async)]
 pub fn delete_models(shell: State<'_, Shell>, pack: Pack) {
@@ -763,6 +769,12 @@ pub fn apply_settings_import(
 #[tauri::command(async)]
 pub fn cancel_settings_import(shell: State<'_, Shell>, token: u64) {
     shell.cancel_settings_import(token);
+}
+
+/// Opens the setup guide from Settings.
+#[tauri::command(async)]
+pub fn open_welcome(shell: State<'_, Shell>) {
+    shell.open_welcome(crate::state::WelcomeLaunch::Force);
 }
 
 /// Closes a forced or preview welcome launch without writing `settings.json`.

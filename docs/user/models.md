@@ -29,6 +29,8 @@ Each picker lists the models you have. It also links to **Settings → Models**,
 - Click a model to see more. It shows what the model is good at, and where it is used. A link takes you there to switch.
 - **Model details and licence** has the full description and its licence.
 
+A bar at the top of the window shows a download's progress. If a download fails, or nothing arrives for 30 seconds, the bar says why. Click **Try again** to continue the download.
+
 You cannot delete a model that is in use. Pick another model where it is used first.
 
 ## Always needed
@@ -38,6 +40,8 @@ The setup guide offers these on first run. Together they are about 850 MB:
 - **Parakeet Ultra**, the default voice model.
 - **Sortformer**, which tells speakers apart.
 - **Silero VAD**, which finds where speech starts and stops.
+
+On a computer, the guide also offers **S1-mini** (0.5 GB), which tidies dictation. You can choose another, or none.
 
 ## Voice models
 

@@ -531,7 +531,7 @@ function MissingModel({ model, overview, run }: {
   return (
     <p className="mode-missing">
       <TriangleExclamationPoint size={14} aria-hidden="true" />
-      <span>{failed?.pack === model.id ? `The download failed: ${failed.error}` : `${model.name} is not on this device yet.`}</span>
+      <span>{failed?.pack === model.id ? `The download failed. ${failed.error}` : `${model.name} is not on this device yet.`}</span>
       <button type="button" className="btn" disabled={waiting} onClick={() => run(api.downloadModels(model.id))}>
         <Download size={14} aria-hidden="true" /> {waiting ? "Waiting…" : `Download ${fileSize(model.size)}`}
       </button>

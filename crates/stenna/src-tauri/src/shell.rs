@@ -151,6 +151,10 @@ enum OpenAction {
     ResetAppearance,
 }
 
+/// The label of the setup guide's window.
+#[cfg(desktop)]
+pub const WELCOME: &str = "welcome";
+
 struct PendingImport {
     token: u64,
     bundle: SettingsBundle,
@@ -329,8 +333,8 @@ impl Shell {
         }
     }
 
-    /// Opens the welcome setup guide in the requested mode and shows the window.
-    #[cfg(desktop)]
+    /// Opens the setup guide in the requested mode: in its own window on
+    /// desktop, and in the page on Android.
     pub fn open_welcome(&self, mode: WelcomeLaunch) {
         self.change(|state| {
             state.welcome_launch = mode;
@@ -352,6 +356,93 @@ impl Shell {
             state.welcome_launch = WelcomeLaunch::Auto;
             state.welcome_dismissed = true;
         });
+        #[cfg(desktop)]
+        self.on_main_thread(Self::leave_welcome);
+    }
+
+    /// The user closed the setup guide's window.
+    #[cfg(desktop)]
+    pub fn close_welcome(&self) {
+        if self.read(AppState::closing_welcome_quits) {
+            self.app.exit(0);
+        } else {
+            self.dismiss_welcome();
+        }
+    }
+
+    /// Makes the setup guide's window. Call on the main thread.
+    #[cfg(desktop)]
+    pub fn build_welcome(&self, reset_appearance: bool) -> tauri::Result<()> {
+        // The guide's page numbers its tests from 1 again.
+        self.reset_mic_test();
+        let url = if reset_appearance {
+            "index.html?welcome&reset-appearance"
+        } else {
+            "index.html?welcome"
+        };
+        WebviewWindowBuilder::new(&self.app, WELCOME, WebviewUrl::App(url.into()))
+            .title("Stenna quick setup")
+            .inner_size(860.0, 700.0)
+            .min_inner_size(420.0, 480.0)
+            .prevent_overflow()
+            .center()
+            .build()?;
+        Ok(())
+    }
+
+    /// Shows the setup guide in place of the main window. Call on the main
+    /// thread.
+    #[cfg(desktop)]
+    fn show_welcome_window(&self, action: OpenAction) {
+        let reset = matches!(action, OpenAction::ResetAppearance);
+        let shown = match self.app.get_webview_window(WELCOME) {
+            Some(window) => window
+                .show()
+                .and_then(|()| window.unminimize())
+                .and_then(|()| window.set_focus())
+                .and_then(|()| {
+                    if reset {
+                        self.app.emit_to(WELCOME, "reset-appearance", ())
+                    } else {
+                        Ok(())
+                    }
+                }),
+            None => self.build_welcome(reset),
+        };
+        if let Err(error) = shown {
+            log::error!("could not show the setup guide: {error}");
+            return;
+        }
+        if let Some(main) = self.app.get_webview_window("main")
+            && let Err(error) = main.hide()
+        {
+            log::error!("could not hide the window: {error}");
+        }
+    }
+
+    /// Once setup is over, opens the main window in place of the guide's.
+    /// Does nothing while the guide is wanted or has no window. Call on the
+    /// main thread.
+    #[cfg(desktop)]
+    fn leave_welcome(&self) {
+        let Some(guide) = self.app.get_webview_window(WELCOME) else {
+            return;
+        };
+        if self.read(AppState::show_welcome) {
+            return;
+        }
+        self.show_window();
+        if let Err(error) = guide.destroy() {
+            log::error!("could not close the setup guide: {error}");
+        }
+    }
+
+    /// Ends what the guide's page can no longer end itself: a microphone test,
+    /// and waiting for a shortcut's keys.
+    #[cfg(desktop)]
+    pub fn on_welcome_destroyed(&self) {
+        self.reset_mic_test();
+        self.change(|state| state.capturing_shortcut = None);
     }
 
     /// Cancels the active model download and clears any queued follow-up packs.
@@ -563,8 +654,11 @@ impl Shell {
         let mut ui = locked(&self.ui);
         let (result, stored) = f(&mut ui.state);
         ui.revision += u32::from(stored);
-        let main_open = self.app.get_webview_window("main").is_some();
-        let overview = main_open.then(|| ui.overview());
+        let open: Vec<&str> = ["main", WELCOME]
+            .into_iter()
+            .filter(|label| self.app.get_webview_window(label).is_some())
+            .collect();
+        let overview = (!open.is_empty()).then(|| ui.overview());
         let tray = (
             ui.state.look(),
             ui.state.summary(),
@@ -604,10 +698,10 @@ impl Shell {
         }
         #[cfg(not(any(windows, target_os = "macos")))]
         let _ = (held_changed, held);
-        if let Some(overview) = overview
-            && let Err(error) = self.app.emit_to("main", "overview", overview)
-        {
-            log::error!("could not update the window: {error}");
+        for label in open {
+            if let Err(error) = self.app.emit_to(label, "overview", &overview) {
+                log::error!("could not update the {label} window: {error}");
+            }
         }
         if tray_changed {
             #[cfg(desktop)]
@@ -1264,6 +1358,10 @@ impl Shell {
         self.close_seq.fetch_add(1, Ordering::AcqRel);
         self.allow_main_close.store(false, Ordering::Release);
         self.on_main_thread(move |shell| {
+            // The guide comes before the app, however the window is asked for.
+            if shell.read(AppState::show_welcome) {
+                return shell.show_welcome_window(action);
+            }
             if let Some(window) = shell.app.get_webview_window("main") {
                 let shown = window
                     .show()
@@ -1375,6 +1473,8 @@ impl Shell {
         self.apply_settings_on_main_thread(|state, shortcuts| {
             (state.apply_settings(change, shortcuts), ())
         });
+        #[cfg(desktop)]
+        self.leave_welcome();
     }
 
     /// Changes settings with `f`, then does what follows from it.
@@ -1852,8 +1952,9 @@ impl Shell {
         Ok(name)
     }
 
-    /// Stops any active microphone test and resets its request counter when
-    /// the main window is destroyed so a reopened page can start from id 1.
+    /// Stops any active microphone test and resets its request counter, so a new
+    /// page can start from id 1: when the main window is destroyed, and when the
+    /// setup guide opens or closes.
     #[cfg(desktop)]
     pub fn reset_mic_test(&self) {
         *locked(&self.mic_test) = (0, None);

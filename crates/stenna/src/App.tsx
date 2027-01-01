@@ -4,9 +4,11 @@ import { StennaMark } from "./StennaMark";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, on } from "./api";
 import { handleBack } from "./back";
-import type { Detail, Found, Hit, Models, Overview, People, SpeechModel, Update } from "./bindings";
+import type { Detail, Found, Hit, Models, Overview, Pack, People, Update } from "./bindings";
 import { CalendarArea, CalendarSidebar, HomeCalendarSection, RecordedDay, UpNextButton } from "./Calendar";
+import { useAppearance } from "./useAppearance";
 import { useCalendar } from "./useCalendar";
+import { useOverview } from "./useOverview";
 import { DictationArea, DictationStrip } from "./Dictation";
 import { Confirm } from "./Confirm";
 import { ImportStrip, isImportRunning } from "./Import";
@@ -17,8 +19,7 @@ import { defaultPanels, loadPanels, savePanels, viewPanels, type PanelPrefs } fr
 import { findPerson, PeopleArea } from "./People";
 import { Prepare, shownKeys } from "./Prepare";
 import { applyReadingPrefs, loadReadingPrefs, saveReadingPrefs, type ReadingPrefs } from "./reading";
-import { applyAppearance, loadAppearancePrefs, ownLook, resolveActiveScheme, saveAppearancePrefs, type AppearancePrefs } from "./theme";
-import { readUserCss, useUserCss } from "./themes";
+import { ownLook } from "./theme";
 import { RecordingStrip } from "./Recording";
 import { SettingsDialog, type SettingsTab } from "./SettingsDialog";
 import { WelcomeSetup } from "./WelcomeSetup";
@@ -62,14 +63,11 @@ const overlays = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 export function App() {
   const overview = useOverview();
   const [reading, setReading] = useState<ReadingPrefs>(loadReadingPrefs);
-  const [appearance, setAppearance] = useState<AppearancePrefs>(loadAppearancePrefs);
-  const [previewAppearance, setPreviewAppearance] = useState<AppearancePrefs | null>(null);
-  const effectiveAppearance = previewAppearance ?? appearance;
-  const [dark, setDark] = useState(() => resolveActiveScheme(effectiveAppearance) === "dark");
-  const updateAppearance = useCallback((patch: Partial<AppearancePrefs>) => setAppearance((prev) => ({ ...prev, ...patch })), []);
-  const updatePreviewAppearance = useCallback((patch: Partial<AppearancePrefs>) => {
-    setPreviewAppearance((prev) => ({ ...(prev ?? appearance), ...patch }));
-  }, [appearance]);
+  const [message, setMessage] = useState<{ text: string; error: boolean }>();
+  const run = useCallback((request: Promise<unknown>) => {
+    request.catch((error: unknown) => setMessage({ text: error instanceof Error ? error.message : String(error), error: true }));
+  }, []);
+  const { appearance, updateAppearance, dark } = useAppearance(run);
   const switchTheme = useCallback(() => updateAppearance({ mode: dark ? "light" : "dark" }), [dark, updateAppearance]);
   const [query, setQuery] = useState("");
   // The tag the list is kept to, like a folder.
@@ -86,7 +84,6 @@ export function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const settingsDirty = useRef(false);
   const setSettingsDirty = useCallback((dirty: boolean) => { settingsDirty.current = dirty; }, []);
-  const [welcomeManual, setWelcomeManual] = useState(false);
   const [mode, setMode] = useState<Mode>(loadMode);
   const frame = useFrame();
   const { layout } = frame;
@@ -104,7 +101,6 @@ export function App() {
   // The list is kept to meetings with speakers to name, and they open on Speakers.
   const [toName, setToName] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error: boolean }>();
   const [confirmCancelImport, setConfirmCancelImport] = useState(false);
   const importTask = overview?.import;
   const importing = isImportRunning(importTask);
@@ -130,25 +126,6 @@ export function App() {
     applyReadingPrefs(reading);
   }, [reading]);
 
-  useEffect(() => {
-    saveAppearancePrefs(appearance);
-  }, [appearance]);
-
-  const userCss = useUserCss();
-  // Before the paint, and before the Appearance page measures the colours.
-  useLayoutEffect(() => {
-    const sync = () => {
-      const scheme = resolveActiveScheme(effectiveAppearance);
-      applyAppearance(effectiveAppearance, scheme, userCss);
-      setDark(scheme === "dark");
-    };
-    sync();
-    if (effectiveAppearance.mode !== "system") return;
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    media.addEventListener("change", sync);
-    return () => media.removeEventListener("change", sync);
-  }, [effectiveAppearance, userCss]);
-
   // The tray can ask for Settings while they are open. They then stay on the
   // page the person is on, so an unsaved template is not lost.
   const settingsShown = useRef(false);
@@ -159,9 +136,6 @@ export function App() {
     setSettingsOpen(true);
   }, []);
 
-  const run = useCallback((request: Promise<unknown>) => {
-    request.catch((error: unknown) => setMessage({ text: error instanceof Error ? error.message : String(error), error: true }));
-  }, []);
   const say = useCallback((text: string) => setMessage({ text, error: false }), []);
 
   const openImportedMeeting = useCallback((meeting: number) => {
@@ -191,14 +165,6 @@ export function App() {
     }
     return () => listeners.forEach(({ stop }) => stop());
   }, [openSettings, updateAppearance]);
-
-  // The person edits their themes and snippets in another app, so read them again on the way back.
-  useEffect(() => {
-    const read = () => run(readUserCss());
-    read();
-    window.addEventListener("focus", read);
-    return () => window.removeEventListener("focus", read);
-  }, [run]);
 
   // Ctrl+K / Cmd+K focuses meeting search; Ctrl+, / Cmd+, opens Settings, unless a dialog is open.
   useEffect(() => {
@@ -422,6 +388,13 @@ export function App() {
   });
 
   if (!overview) return null;
+  // A phone has one window, so the guide takes its place. A computer gives the guide a window of its own.
+  if (!desktop && overview.showWelcome) {
+    return (
+      <WelcomeSetup preview={overview.welcomePreview} overview={overview} appearance={appearance} updateAppearance={updateAppearance}
+        problem={message?.error ? message.text : undefined} run={run} />
+    );
+  }
   const isRecording = overview.recording !== null;
 
   function open(meeting: number) {
@@ -470,7 +443,7 @@ export function App() {
           <button type="button" className="btn" onClick={() => setMessage(undefined)}>Dismiss</button>
         </div>
       )}
-      <ModelBanner models={overview.models} download={(speech) => run(api.downloadModels(speech))} />
+      <ModelBanner models={overview.models} run={run} />
       {overview.update.banner && <UpdateBanner update={overview.update} run={run} />}
     </div>
   );
@@ -777,22 +750,9 @@ export function App() {
         openModes={() => follow("dictation")}
         openWelcome={() => {
           setSettingsOpen(false);
-          setWelcomeManual(true);
+          run(api.openWelcome());
         }}
         onDirtyChange={setSettingsDirty}
-        run={run}
-      />
-
-      <WelcomeSetup
-        open={welcomeManual || overview.showWelcome}
-        preview={!welcomeManual && overview.welcomePreview}
-        overview={overview}
-        appearance={!welcomeManual && overview.welcomePreview ? effectiveAppearance : appearance}
-        updateAppearance={!welcomeManual && overview.welcomePreview ? updatePreviewAppearance : updateAppearance}
-        onClose={() => {
-          setPreviewAppearance(null);
-          setWelcomeManual(false);
-        }}
         run={run}
       />
 
@@ -810,19 +770,6 @@ export function App() {
       )}
     </ShellContext>
   );
-}
-
-/** The newest overview. One that arrives late is ignored. */
-function useOverview() {
-  const [overview, setOverview] = useState<Overview>();
-  useEffect(() => {
-    const take = (next: Overview) => setOverview((now) => (now && now.seq > next.seq ? now : next));
-    const { ready, stop } = on("overview", take);
-    // Ask only once listening, so no change is missed in between.
-    void ready.then(api.overview).then(take);
-    return stop;
-  }, []);
-  return overview;
 }
 
 /** Every meeting, or the ones the search found, in the store's order: best first. */
@@ -891,17 +838,17 @@ function UpdateBanner({ update, run }: { update: Update; run: (request: Promise<
   }
 }
 
-/** Shown while the speech model in use cannot run yet. */
-function ModelBanner({ models, download }: { models: Models; download: (speech: SpeechModel) => void }) {
-  if (models.ready) return null;
+/** Shown while a model downloads, after a download failed, and while the speech model in use cannot run yet. */
+function ModelBanner({ models, run }: { models: Models; run: (request: Promise<unknown>) => void }) {
   const inUse = speechModel(models);
-  const { download: running, failed } = models;
-  if (running?.pack === models.inUse) {
+  const { download: running, failed, queued } = models;
+  const nameOf = (pack: Pack) => [...models.speech, ...models.cleanup].find(({ id }) => id === pack)?.name ?? pack;
+  if (running && (models.ready || running.pack === models.inUse)) {
     return (
       <div className="banner">
         <span>
-          Downloading {inUse.name}: {fileSize(running.done)} of {fileSize(running.total)}.
-          <small> This happens once. Transcription runs on this device.</small>
+          Downloading {nameOf(running.pack)}: {fileSize(running.done)} of {fileSize(running.total)}.
+          {queued.length > 0 && <small> Next: {queued.map(nameOf).join(", ")}.</small>}
         </span>
         <progress value={running.done} max={running.total} aria-label="Model download">
           {percent(running.done / Math.max(1, running.total))}
@@ -909,16 +856,28 @@ function ModelBanner({ models, download }: { models: Models; download: (speech: 
       </div>
     );
   }
+  if (failed && (models.ready || failed.pack === models.inUse)) {
+    return (
+      <div className="banner problem" role="alert">
+        <span>{nameOf(failed.pack)} did not download. {failed.error}</span>
+        <button type="button" className="btn" disabled={running !== null} onClick={() => run(api.downloadModels(failed.pack))}>
+          Try again
+        </button>
+        {models.ready && (
+          <button type="button" className="btn ghost" onClick={() => run(api.dismissFailedDownload())}>Dismiss</button>
+        )}
+      </div>
+    );
+  }
+  if (models.ready) return null;
   return (
     <div className="banner">
       <span>
-        {failed?.pack === models.inUse
-          ? `The ${inUse.name} download failed: ${failed.error}`
-          : running
-            ? `Stenna needs ${inUse.name} to transcribe. Another model is downloading first.`
-            : `Stenna needs ${inUse.name} to transcribe on this device.`}
+        {running
+          ? `Stenna needs ${inUse.name} to transcribe. Another model is downloading first.`
+          : `Stenna needs ${inUse.name} to transcribe on this device.`}
       </span>
-      <button type="button" className="btn" disabled={running !== null} onClick={() => download(models.inUse)}>
+      <button type="button" className="btn" disabled={running !== null} onClick={() => run(api.downloadModels(models.inUse))}>
         Download {inUse.name}
       </button>
     </div>

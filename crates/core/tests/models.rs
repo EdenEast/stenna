@@ -21,6 +21,8 @@ enum Reply {
     IgnoreRange,
     /// Send this many bytes of the body, then drop the connection.
     CutAfter(usize),
+    /// Answer with this status and no body.
+    Status(u16),
 }
 
 /// Serves `body` once per reply, in order. Returns the URL and the ranges
@@ -45,6 +47,11 @@ fn serve(body: Vec<u8>, replies: Vec<Reply>) -> (String, thread::JoinHandle<Vec<
                 }
             }
             ranges.push(range);
+            if let Reply::Status(code) = reply {
+                let header = format!("HTTP/1.1 {code} No\r\nContent-Length: 0\r\n\r\n");
+                stream.write_all(header.as_bytes()).unwrap();
+                continue;
+            }
             let from = match (reply, range) {
                 (Reply::IgnoreRange, _) | (_, None) => 0,
                 (_, Some(from)) => usize::try_from(from).unwrap(),
@@ -174,6 +181,57 @@ fn a_wrong_checksum_is_rejected_and_removed() {
         0
     );
     server.join().unwrap();
+}
+
+#[test]
+fn a_failed_download_gives_its_reason_in_plain_words() {
+    let body = body();
+    let reason = |url: String| {
+        let dir = tempfile::tempdir().unwrap();
+        run(dir.path(), file_for(url, &body))
+            .0
+            .unwrap_err()
+            .reason()
+    };
+    let answer = |reply| {
+        let (url, server) = serve(body.clone(), vec![reply]);
+        let reason = reason(url);
+        server.join().unwrap();
+        reason
+    };
+    let unreachable = "Stenna could not reach the download server. Check your internet connection.";
+
+    assert_eq!(answer(Reply::CutAfter(1_000)), unreachable);
+    // Nothing listens once the listener is dropped.
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
+    assert_eq!(reason(format!("http://{}/", closed.unwrap())), unreachable);
+    assert_eq!(reason("http://stenna.invalid/".into()), unreachable);
+    // A server that does not speak TLS.
+    let plain = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}/", plain.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        let (mut stream, _) = plain.accept().unwrap();
+        stream
+            .write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+            .unwrap();
+        // Hold the connection until the client gives up.
+        let _ = std::io::copy(&mut stream, &mut std::io::sink());
+    });
+    assert!(reason(url).starts_with("Stenna could not make a secure connection."));
+    server.join().unwrap();
+    assert_eq!(
+        answer(Reply::Status(503)),
+        "The download server is busy or not working. Try again later."
+    );
+    assert_eq!(
+        answer(Reply::Status(404)),
+        "The download server refused the request (error 404)."
+    );
+    let full = DownloadError::Io {
+        file: "test/model.bin",
+        error: std::io::ErrorKind::StorageFull.into(),
+    };
+    assert_eq!(full.reason(), "There is not enough free disk space.");
 }
 
 #[test]

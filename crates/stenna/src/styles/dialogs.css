@@ -64,7 +64,7 @@
   top: 7px;
   right: 10px;
 }
-.dialog select,
+.dialog select, .welcome select,
 .dialog input:not([type="radio"]):not([type="checkbox"]),
 .template-editor textarea {
   font: inherit;
@@ -75,7 +75,7 @@
   padding: 7px 10px;
 }
 /* Native GTK select padding clips the text in our compact controls. */
-.dialog select {
+.dialog select, .welcome select {
   appearance: none;
   padding: 0 30px 0 10px;
   line-height: 1.4;
