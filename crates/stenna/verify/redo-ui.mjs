@@ -91,8 +91,9 @@ try {
   await dialog.getByRole("button", { name: "Transcribe again" }).click();
   assert.deepEqual((await calls()).at(-1), ["redo", 1, "transcript", null, "parakeet-v3"]);
 
-  // Another voice model, for this meeting only, from the transcript panel. Only installed ones are offered.
-  await page.getByRole("complementary").getByRole("button", { name: "Transcribe again…" }).click();
+  // Another voice model, for this meeting only, from the Transcript tab. Only installed ones are offered.
+  await page.getByRole("tab", { name: /^Transcript/ }).click();
+  await page.getByRole("tabpanel", { name: /^Transcript/ }).getByRole("button", { name: "Transcribe again…" }).click();
   await dialog.getByRole("button", { name: "Voice model: Parakeet" }).click();
   assert.equal(await dialog.getByRole("button", { name: /Whisper Base/ }).count(), 0);
   await dialog.getByRole("button", { name: /Cohere Transcribe 2/ }).click();
@@ -195,6 +196,7 @@ try {
   await listItem.click({ button: "right" });
   assert.equal(await page.getByRole("menu").getByRole("menuitem", { name: "Delete meeting…" }).getAttribute("aria-disabled"), "true");
   await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: /^Summary/ }).click();
   assert.equal(await page.getByRole("button", { name: "Create summary…" }).count(), 0);
   await patch({ redoing: [] });
   await page.getByText("Transcribing again").first().waitFor({ state: "detached" });
@@ -203,7 +205,8 @@ try {
   // A summary being written cites the lines, so they can be edited but not replaced.
   await patch({ writingNotes: [1] });
   await page.getByText("Writing the summary…").waitFor();
-  assert.equal(await page.getByRole("complementary").getByRole("button", { name: "Transcribe again…" }).isDisabled(), true);
+  await page.getByRole("tab", { name: /^Transcript/ }).click();
+  assert.equal(await page.getByRole("tabpanel", { name: /^Transcript/ }).getByRole("button", { name: "Transcribe again…" }).isDisabled(), true);
   const lineItems = await lineMenu("0:00:17");
   assert.notEqual(await lineItems.getByRole("menuitem", { name: "Edit text" }).getAttribute("aria-disabled"), "true");
   for (const name of ["Transcribe this line again", "Transcribe from here…", "Detect speakers from here…"]) {

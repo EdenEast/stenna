@@ -1,6 +1,5 @@
-/* ---------- written notes (V13 calm prose) ---------- */
-/* Metadata, then Summary, then My notes, each set off by a rule (#31). */
-.written { display: grid; gap: 14px; padding-top: 18px; border-top: 1px solid var(--ln); }
+/* ---------- written notes (V5 Unified Tabbed Document calm prose) ---------- */
+.written { display: flex; flex-direction: column; gap: 14px; }
 .my-notes { padding-top: 18px; border-top: 1px solid var(--ln); }
 .notes-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .notes-head .btn, .transcript-model .btn { color: var(--t2); font-weight: 450; }
@@ -56,7 +55,7 @@
 .note-meta {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
   margin-left: 7px;
   vertical-align: baseline;
 }
@@ -66,32 +65,233 @@
 }
 .note-source {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 4px;
-  padding: 1px 4px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--ac);
-  font: 500 13.5px/1.3 var(--sans);
-  font-variant-numeric: tabular-nums;
-}
-:root[data-colour-speaker-names="true"] .note-source-name {
-  color: var(--speaker-name, inherit);
-}
-/* Underlined, so a timestamp reads as a link to its line. */
-.note-source-time {
-  font-size: 13px;
+  padding: 1px 7px;
+  border: 1px solid var(--ln);
+  border-radius: 999px;
+  background: var(--side);
   color: var(--t2);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  font: 450 11.5px/1.45 var(--sans);
+  font-variant-numeric: tabular-nums;
+  vertical-align: 1px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.note-source-time {
+  font-size: inherit;
+  color: inherit;
 }
 .note-source:hover, .note-source.on {
   background: var(--acs);
-}
-.note-source.on .note-source-time,
-.note-source:hover .note-source-time {
+  border-color: color-mix(in srgb, var(--ac) 40%, var(--ln));
   color: var(--ac);
+}
+
+/* ---------- Editorial summary (Takeaway + margin citations on desktop, chips on mobile) ---------- */
+.ed-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+.ed-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ed-row {
+  display: grid;
+  grid-template-columns: minmax(0, 58ch) 172px;
+  gap: 28px;
+  align-items: baseline;
+}
+.ed-takeaway {
+  border-left: 3px solid var(--ac);
+  padding: 2px 0 2px 16px;
+}
+.ed-sec-head {
+  margin: 0;
+  font: 600 15px/1.35 var(--sans);
+  color: var(--t);
+}
+.ed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ed-prose {
+  font-family: var(--read-font);
+  font-size: var(--read-size, 16px);
+  line-height: var(--read-leading, 1.72);
+  color: var(--t);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.ed-prose-lead {
+  margin: 0;
+}
+.ed-prose-bullet {
+  position: relative;
+  padding-left: 18px;
+}
+.ed-prose-bullet::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 0.78em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ctl);
+}
+.ed-prose-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ed-task-box {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 0.4em;
+  border: 1.5px solid var(--ctl);
+  border-radius: 3px;
+  background: transparent;
+}
+.ed-prose-text {
+  min-width: 0;
+}
+.ed-prose strong { font-weight: 600; }
+.ed-prose em { font-style: italic; }
+.ed-prose del { color: var(--t2); text-decoration: line-through; }
+.ed-code {
+  font-family: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.87em;
+  background: var(--sunk);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.ed-link {
+  color: var(--ac);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ed-margin {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  align-self: start;
+  padding-top: 3px;
+}
+.note-source.ed-cite {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 3px 6px;
+  margin: -3px -6px;
+  border: 0;
+  border-radius: var(--rc);
+  background: transparent;
+  color: var(--t2);
+  text-align: left;
+  vertical-align: baseline;
+}
+.note-source.ed-cite:hover,
+.note-source.ed-cite:focus-visible {
+  background: var(--side);
+  color: var(--t);
+  outline: none;
+}
+.note-source.ed-cite:focus-visible {
+  box-shadow: 0 0 0 1.5px var(--ac);
+}
+.note-source.ed-cite.on {
+  background: var(--acs);
+  color: var(--ac);
+}
+.ed-cite-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font: 500 12.5px/1.35 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.ed-cite-play {
+  flex: none;
+  color: var(--ac);
+}
+.ed-cite-who {
+  color: var(--ac);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-colour-speaker-names="true"] .ed-cite-who {
+  color: var(--speaker-name, var(--ac));
+}
+.ed-cite-dot {
+  color: var(--t2);
+  opacity: 0.7;
+}
+.ed-cite-time {
+  color: var(--t2);
+}
+.note-source.ed-cite.on .ed-cite-time,
+.note-source.ed-cite:hover .ed-cite-time {
+  color: var(--ac);
+}
+.ed-cite-quote {
+  display: none;
+  font: 400 11.5px/1.4 var(--sans);
+  color: var(--t2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.note-source.ed-cite:hover .ed-cite-quote,
+.note-source.ed-cite:focus-visible .ed-cite-quote,
+.note-source.ed-cite.on .ed-cite-quote {
+  display: block;
+}
+
+@media (max-width: 840px) {
+  .ed-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .ed-margin:empty {
+    display: none;
+  }
+  .ed-margin {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 0;
+    padding-left: 18px;
+  }
+  .ed-item:has(.ed-prose-task) .ed-margin {
+    padding-left: 25px;
+  }
+  .note-source.ed-cite {
+    width: auto;
+    margin: 0;
+    padding: 2px 8px;
+    border: 1px solid var(--ln);
+    border-radius: 999px;
+    background: var(--side);
+  }
+  .ed-cite-quote {
+    display: none !important;
+  }
 }
 
 /* ---------- search matches in side panel ---------- */
@@ -326,7 +526,10 @@
 /* The summary uses the same live preview, read-only: no box to type in. */
 .note-box.summary-view {
   min-height: 0;
-  margin-top: 4px;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: 0;
   cursor: auto;
 }
 .note-box.summary-view:hover,
@@ -337,4 +540,16 @@
 .note-box.summary-view .cm-editor,
 .note-box.summary-view .cm-content {
   min-height: 0;
+}
+.note-box.summary-view .cm-line {
+  padding-block: 3px;
+}
+.note-box.summary-view .cm-md-h3 {
+  font: 600 15.5px/1.4 var(--sans);
+  letter-spacing: -0.01em;
+  padding-top: 14px;
+  padding-bottom: 4px;
+}
+.note-box.summary-view .cm-line:first-child .cm-md-h3 {
+  padding-top: 0;
 }

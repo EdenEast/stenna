@@ -1,156 +1,106 @@
-import { EditorState, StateEffect, StateField, type Range } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType } from "@codemirror/view";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { Pause } from "lucide-react";
+import { Fragment, useMemo, type CSSProperties, type ReactNode } from "react";
 import type { MeetingNotes, Speaker, Term } from "./bindings";
-import { livePreviewExtension, markdownLanguage } from "./livePreview";
 import { clock, displayName, speakerNameColor, termPattern } from "./text";
 import type { Line } from "./TranscriptLine";
 
-/**
- * A line of the summary that is an item: the column its text starts at, after
- * the list mark, and the transcript lines it cites.
- */
-type Item = { line: number; textFrom: number; sources: readonly number[] };
-
-/** Backslash-escapes what Markdown would read as formatting, as the Rust export does. */
-function escapeMarkdown(text: string): string {
-  return text.replace(/[\\`*_[\]<>#|~]/g, "\\$&");
-}
-
-/**
- * The summary as Markdown, one section after another: a `###` heading, then
- * its items as a list, tasks as `- [ ]`. The first section's heading is left
- * out when it is "Summary", which the panel's own heading already says, and a
- * lone summary item without sources reads as a paragraph. Headings come from
- * templates, so they are escaped; items are Markdown already.
- */
-export function summaryMarkdown(notes: MeetingNotes): { doc: string; items: Item[] } {
-  const lines: string[] = [];
-  const items: Item[] = [];
-  notes.sections.forEach(({ heading, tasks, items: sectionItems }, index) => {
-    if (index > 0) lines.push("");
-    const isSummary = index === 0 && heading === "Summary";
-    if (!isSummary) lines.push(`### ${escapeMarkdown(heading)}`);
-    const lead = isSummary && !tasks && sectionItems.length === 1 && sectionItems[0].sources.length === 0;
-    for (const { text, sources } of sectionItems) {
-      const mark = lead ? "" : tasks ? "- [ ] " : "- ";
-      lines.push(`${mark}${text}`);
-      items.push({ line: lines.length, textFrom: mark.length, sources });
-    }
-  });
-  return { doc: lines.join("\n"), items };
-}
-
-type Cite = { id: number; at: number; name: string; color: string | undefined };
-
-/** What the summary shows beyond its text: each item's sources, the line being heard, and search terms. */
-type Extras = {
-  cites: { line: number; cites: Cite[] }[];
-  /** Where each item's text is, since search marks only item text. */
-  texts: { line: number; from: number }[];
-  current: number | undefined;
-  playing: boolean;
-  pattern: RegExp | undefined;
-  open: (segment: number) => void;
+type Cite = {
+  id: number;
+  at: number;
+  name: string;
+  shortName: string;
+  text: string;
+  color: string | undefined;
 };
 
-const setExtras = StateEffect.define<Extras>();
-const extrasField = StateField.define<Extras | null>({
-  create: () => null,
-  update: (value, tr) => tr.effects.reduce((v, e) => (e.is(setExtras) ? e.value : v), value),
-});
-
-const svg = "http://www.w3.org/2000/svg";
-
-/** Lucide's Pause, drawn here since a widget is not React. */
-function pauseIcon(): SVGElement {
-  const icon = document.createElementNS(svg, "svg");
-  for (const [name, value] of [["width", "9"], ["height", "9"], ["viewBox", "0 0 24 24"], ["fill", "none"],
-    ["stroke", "currentColor"], ["stroke-width", "3"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"],
-    ["aria-hidden", "true"]]) icon.setAttribute(name, value);
-  for (const x of ["14", "5"]) {
-    const bar = document.createElementNS(svg, "rect");
-    for (const [name, value] of [["x", x], ["y", "3"], ["width", "5"], ["height", "18"], ["rx", "1"]]) bar.setAttribute(name, value);
-    icon.append(bar);
-  }
-  return icon;
+/** Renders plain text with search terms highlighted in `<mark>`. */
+function highlightTerms(text: string, pattern: RegExp | undefined, keyPrefix: string): ReactNode {
+  if (!pattern || !text) return text;
+  return text.split(pattern).map((part, i) =>
+    i % 2 ? <mark key={`${keyPrefix}-m${i}`}>{part}</mark> : <Fragment key={`${keyPrefix}-t${i}`}>{part}</Fragment>,
+  );
 }
-
-/** The buttons after an item that open the transcript at each line it cites. */
-class CitesWidget extends WidgetType {
-  constructor(readonly cites: readonly Cite[], readonly current: number | undefined, readonly playing: boolean,
-    readonly open: (segment: number) => void) {
-    super();
-  }
-
-  private key() {
-    return JSON.stringify([this.cites, this.cites.some((c) => c.id === this.current) && this.current, this.playing]);
-  }
-
-  eq(other: CitesWidget) {
-    return this.key() === other.key();
-  }
-
-  toDOM() {
-    const meta = document.createElement("span");
-    meta.className = "note-meta";
-    for (const { id, at, name, color } of this.cites) {
-      const cite = document.createElement("span");
-      cite.className = "note-cite";
-      const button = document.createElement("button");
-      button.type = "button";
-      const isCurrent = id === this.current;
-      button.className = isCurrent ? "note-source on" : "note-source";
-      button.setAttribute("aria-label", `Show transcript at ${clock(at)}, ${displayName(name)}`);
-      button.title = `${displayName(name)} · ${clock(at)}`;
-      button.addEventListener("click", () => this.open(id));
-      if (isCurrent && this.playing) button.append(pauseIcon());
-      const who = document.createElement("span");
-      who.className = "note-source-name";
-      if (color) who.style.setProperty("--speaker-name", color);
-      who.textContent = `@${displayName(name).split(" ")[0]}`;
-      const when = document.createElement("span");
-      when.className = "note-source-time";
-      when.textContent = clock(at);
-      button.append(who, when);
-      cite.append(button);
-      meta.append(cite);
-    }
-    return meta;
-  }
-
-  ignoreEvent() {
-    return true;
-  }
-}
-
-const termMark = Decoration.mark({ tagName: "mark" });
-
-const extraDecorations = EditorView.decorations.compute([extrasField], (state) => {
-  const extras = state.field(extrasField);
-  if (!extras) return Decoration.none;
-  const ranges: Range<Decoration>[] = [];
-  for (const { line, cites } of extras.cites) {
-    const widget = new CitesWidget(cites, extras.current, extras.playing, extras.open);
-    ranges.push(Decoration.widget({ widget, side: 1 }).range(state.doc.line(line).to));
-  }
-  // Search matches within one item, as the notes search does, so a phrase
-  // never spans a heading, a list mark or two items.
-  if (extras.pattern) {
-    for (const text of extras.texts) {
-      const line = state.doc.line(text.line);
-      const from = line.from + text.from;
-      for (const match of state.doc.sliceString(from, line.to).matchAll(extras.pattern)) {
-        if (match[0]) ranges.push(termMark.range(from + match.index, from + match.index + match[0].length));
-      }
-    }
-  }
-  return Decoration.set(ranges, true);
-});
 
 /**
- * The summary Stenna wrote, shown read-only in the same Markdown live preview
- * as My notes, with links to the transcript lines each item is based on.
+ * Lightweight inline Markdown renderer for summary items: handles inline code,
+ * links, bold, italic, strikethrough and escaped characters, while marking
+ * active search terms inside text runs.
+ */
+function renderInline(text: string, pattern: RegExp | undefined, keyPrefix = "md"): ReactNode[] {
+  const token = /\\([\\`*_[\]<>#|~])|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|__([^_]+)__|~~([^~]+)~~|\*([^*]+)\*|_([^_]+)_/g;
+  const out: ReactNode[] = [];
+  let last = 0;
+  let idx = 0;
+
+  for (const match of text.matchAll(token)) {
+    const start = match.index ?? 0;
+    if (start > last) {
+      out.push(
+        <Fragment key={`${keyPrefix}-p${idx++}`}>
+          {highlightTerms(text.slice(last, start), pattern, `${keyPrefix}-h${idx}`)}
+        </Fragment>,
+      );
+    }
+    const [full, escaped, code, linkLabel, linkHref, boldA, boldB, strike, emA, emB] = match;
+    if (escaped !== undefined) {
+      out.push(highlightTerms(escaped, pattern, `${keyPrefix}-e${idx++}`));
+    } else if (code !== undefined) {
+      out.push(
+        <code key={`${keyPrefix}-c${idx++}`} className="ed-code">
+          {highlightTerms(code, pattern, `${keyPrefix}-ch${idx}`)}
+        </code>,
+      );
+    } else if (linkLabel !== undefined && linkHref !== undefined) {
+      const safe = /^(https?:|mailto:)/i.test(linkHref);
+      if (safe) {
+        out.push(
+          <a key={`${keyPrefix}-a${idx++}`} className="ed-link" href={linkHref} target="_blank" rel="noreferrer">
+            {renderInline(linkLabel, pattern, `${keyPrefix}-al${idx}`)}
+          </a>,
+        );
+      } else {
+        out.push(highlightTerms(linkLabel, pattern, `${keyPrefix}-at${idx++}`));
+      }
+    } else if (boldA !== undefined || boldB !== undefined) {
+      out.push(
+        <strong key={`${keyPrefix}-b${idx++}`}>
+          {renderInline(boldA ?? boldB, pattern, `${keyPrefix}-bi${idx}`)}
+        </strong>,
+      );
+    } else if (strike !== undefined) {
+      out.push(
+        <del key={`${keyPrefix}-s${idx++}`}>
+          {renderInline(strike, pattern, `${keyPrefix}-si${idx}`)}
+        </del>,
+      );
+    } else if (emA !== undefined || emB !== undefined) {
+      out.push(
+        <em key={`${keyPrefix}-i${idx++}`}>
+          {renderInline(emA ?? emB, pattern, `${keyPrefix}-ii${idx}`)}
+        </em>,
+      );
+    } else {
+      out.push(highlightTerms(full, pattern, `${keyPrefix}-f${idx++}`));
+    }
+    last = start + full.length;
+  }
+
+  if (last < text.length) {
+    out.push(
+      <Fragment key={`${keyPrefix}-end`}>
+        {highlightTerms(text.slice(last), pattern, `${keyPrefix}-eh`)}
+      </Fragment>,
+    );
+  }
+  return out;
+}
+
+/**
+ * Calm editorial summary view combining:
+ * - Left-accented Takeaway lead paragraph for 5-second clarity (V1)
+ * - Uninterrupted 58ch reading prose with aligned right-margin citations on desktop (V6)
+ * - Compact trailing citation chips beneath each item on narrow/mobile screens (V1)
+ * - Pure React rendering (no read-only CodeMirror overhead) for minimal DOM weight.
  */
 export function SummaryView({ notes, speakers, terms, lineById, currentId, playing, openSource }: {
   notes: MeetingNotes;
@@ -161,54 +111,109 @@ export function SummaryView({ notes, speakers, terms, lineById, currentId, playi
   playing: boolean;
   openSource: (segment: number) => void;
 }) {
-  const host = useRef<HTMLDivElement>(null);
-  const view = useRef<EditorView | null>(null);
-  const open = useRef(openSource);
-  open.current = openSource;
-  const { doc, items } = useMemo(() => summaryMarkdown(notes), [notes]);
+  const pattern = useMemo(() => termPattern(terms), [terms]);
 
-  const extras = useMemo<Extras>(() => ({
-    cites: items.flatMap(({ line, sources }) => {
-      const cites = sources.map((id) => lineById.get(id)).filter((l): l is Line => l !== undefined)
-        .sort((a, b) => a.at - b.at)
-        .map(({ id, at, name, voice }) => ({ id, at, name, color: speakerNameColor(voice, speakers) }));
-      return cites.length ? [{ line, cites }] : [];
-    }),
-    texts: items.map(({ line, textFrom }) => ({ line, from: textFrom })),
-    current: currentId,
-    playing,
-    pattern: termPattern(terms),
-    open: (segment) => open.current(segment),
-  }), [items, lineById, speakers, currentId, playing, terms]);
+  return (
+    <div className="ed-summary summary-view" aria-label="Summary">
+      {notes.sections.map((section, sectionIndex) => {
+        const isSummary = sectionIndex === 0 && section.heading === "Summary";
+        const isLead = isSummary
+          && !section.tasks
+          && section.items.length === 1
+          && section.items[0].sources.length === 0;
 
-  useLayoutEffect(() => {
-    if (!host.current) return;
-    const created = new EditorView({
-      parent: host.current,
-      state: EditorState.create({
-        doc,
-        extensions: [
-          EditorState.readOnly.of(true),
-          EditorView.editable.of(false),
-          markdownLanguage,
-          livePreviewExtension,
-          EditorView.lineWrapping,
-          extrasField,
-          extraDecorations,
-          EditorView.contentAttributes.of({ "aria-label": "Summary" }),
-        ],
-      }),
-    });
-    view.current = created;
-    return () => {
-      created.destroy();
-      view.current = null;
-    };
-  }, [doc]);
+        return (
+          <section key={`${sectionIndex}-${section.heading}`} className="ed-section">
+            {!isSummary && (
+              <div className="ed-row ed-head-row">
+                <h3 className="ed-sec-head">{section.heading}</h3>
+                <div className="ed-margin" aria-hidden="true" />
+              </div>
+            )}
 
-  useLayoutEffect(() => {
-    view.current?.dispatch({ effects: setExtras.of(extras) });
-  }, [doc, extras]);
+            {isLead ? (
+              <div className="ed-row ed-lead">
+                <div className="ed-takeaway">
+                  <p className="ed-prose ed-prose-lead">
+                    {renderInline(section.items[0].text, pattern, `s${sectionIndex}-0`)}
+                  </p>
+                </div>
+                <div className="ed-margin" aria-hidden="true" />
+              </div>
+            ) : (
+              <ul className={section.tasks ? "ed-list ed-tasks" : "ed-list"}>
+                {section.items.map((item, itemIndex) => {
+                  const cites: Cite[] = item.sources
+                    .map((id) => lineById.get(id))
+                    .filter((line): line is Line => line !== undefined)
+                    .sort((a, b) => a.at - b.at)
+                    .map(({ id, at, name, text, voice }) => {
+                      const shown = displayName(name);
+                      return {
+                        id,
+                        at,
+                        name: shown,
+                        shortName: /^Speaker \d+$/i.test(shown) ? shown : shown.split(" ")[0],
+                        text: text.trim(),
+                        color: speakerNameColor(voice, speakers),
+                      };
+                    });
 
-  return <div ref={host} className="note-box summary-view" />;
+                  return (
+                    <li key={itemIndex} className="ed-row ed-item">
+                      <div className={section.tasks ? "ed-prose ed-prose-task" : "ed-prose ed-prose-bullet"}>
+                        {section.tasks && <span className="ed-task-box" aria-hidden="true" />}
+                        <span className="ed-prose-text">
+                          {renderInline(item.text, pattern, `s${sectionIndex}-i${itemIndex}`)}
+                        </span>
+                      </div>
+
+                      {cites.length > 0 ? (
+                        <div className="ed-margin" aria-label="Source citations">
+                          {cites.map((cite) => {
+                            const isCurrent = cite.id === currentId;
+                            const isPlaying = isCurrent && playing;
+                            return (
+                              <button
+                                key={cite.id}
+                                type="button"
+                                className={isCurrent ? "note-source ed-cite on" : "note-source ed-cite"}
+                                data-active={isCurrent || undefined}
+                                title={cite.text ? `${cite.name} (${clock(cite.at)}): “${cite.text}”` : `${cite.name} · ${clock(cite.at)}`}
+                                aria-label={`Show transcript at ${clock(cite.at)}, ${cite.name}`}
+                                onClick={() => openSource(cite.id)}
+                              >
+                                <span className="ed-cite-meta">
+                                  {isPlaying && (
+                                    <Pause size={9} strokeWidth={2.8} className="ed-cite-play" aria-hidden="true" />
+                                  )}
+                                  <span
+                                    className="note-source-name ed-cite-who"
+                                    style={cite.color ? { "--speaker-name": cite.color } as CSSProperties : undefined}
+                                  >
+                                    {cite.shortName}
+                                  </span>
+                                  <span className="ed-cite-dot" aria-hidden="true">·</span>
+                                  <span className="note-source-time ed-cite-time">{clock(cite.at)}</span>
+                                </span>
+                                {cite.text && (
+                                  <span className="ed-cite-quote">“{cite.text}”</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="ed-margin" aria-hidden="true" />
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
 }

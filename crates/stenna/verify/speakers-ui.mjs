@@ -83,15 +83,14 @@ try {
   await page.route("**/src/api.ts", route => route.fulfill({ contentType: "application/javascript", body: mockApi }));
   await page.goto(server.resolvedUrls.local[0]);
   await page.getByRole("heading", { name: "Speaker identification", exact: true }).waitFor();
-  const speakers = page.getByRole("complementary", { name: "Speakers" });
+  const speakers = page.getByRole("tabpanel", { name: /^Speakers/ });
   const lastCall = () => page.evaluate(() => window.speakerTest.calls.at(-1));
 
   // Participant names appear in the meeting header.
   await page.locator(".mh-people").getByText("Speaker 1").waitFor();
 
-  // Open Speakers, which shares the right sidebar with the transcript.
-  const transcript = page.getByRole("complementary", { name: "Transcript" });
-  await transcript.getByRole("button", { name: /^Speakers/ }).click();
+  // Open the Speakers tab in the unified meeting document.
+  await page.getByRole("tab", { name: /^Speakers/ }).click();
   await speakers.waitFor();
 
   // Unnamed speakers open with their name field and up to 3 examples visible.
@@ -107,14 +106,11 @@ try {
   await speakers.getByRole("button", { name: "Pause example of Speaker 1", exact: true }).waitFor();
   await speakers.getByText(/Playing 0:02 of 0:06/).waitFor();
 
-  // With the transcript on the left, "Show in transcript" rings the line there without hiding Speakers.
-  await speakers.getByRole("button", { name: /^Transcript/ }).click();
-  await page.getByRole("button", { name: "Move Transcript" }).click();
-  await page.getByRole("menuitem", { name: "Move to the left sidebar" }).click();
-  await speakers.waitFor();
+  // "Show in transcript" switches to Transcript, rings the line, and offers a return bar back to Speaker 1.
   await speakers.getByRole("button", { name: "Show example of Speaker 1 in transcript at 0:00:10" }).click();
   assert.equal(await page.locator('.line[data-segment="2"]').getAttribute("data-highlighted"), "true");
-  assert.equal(await speakers.isVisible(), true);
+  await page.getByRole("button", { name: "Back to Speaker 1" }).click();
+  await speakers.waitFor();
 
   // Speaker 3 has no audio examples.
   await speakers.getByText("No audio example available.", { exact: true }).waitFor();
@@ -130,18 +126,15 @@ try {
   await speakers.getByRole("combobox", { name: "Merge Speaker 2 into", exact: true }).selectOption("1");
   assert.deepEqual(await lastCall(), ["merge", 2, 1]);
 
-  // Phone layout: no horizontal overflow, Speakers is a drawer, and Show in transcript shows the goback strip.
+  // Phone layout: no horizontal overflow, Speakers stays in the unified tab bar, and Show in transcript shows the return bar.
   await page.setViewportSize({ width: 360, height: 740 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  await speakers.waitFor({ state: "hidden" });
-  await page.locator(".main-col:visible").getByRole("button", { name: /Transcript/ }).click();
-  await transcript.getByRole("button", { name: /^Speakers/ }).click();
   await speakers.waitFor();
   await speakers.getByRole("button", { name: "Show example of Speaker 1 in transcript at 0:00:10" }).click();
-  await page.locator(".goback-strip").waitFor();
+  await page.locator(".doc-return-bar").waitFor();
   assert.equal(await speakers.isVisible(), false);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
   if (process.env.STENNA_SPEAKERS_SHOT) await page.screenshot({ path: process.env.STENNA_SPEAKERS_SHOT, animations: "disabled" });
-  console.log("Speakers integration passed: side panel, unnamed open, example playback + Paused at, Show in transcript ring, naming, merging, and phone layout.");
+  console.log("Speakers integration passed: tab panel, unnamed open, example playback + Paused at, Show in transcript ring, naming, merging, and phone layout.");
 } finally { await browser?.close(); await server.close(); }

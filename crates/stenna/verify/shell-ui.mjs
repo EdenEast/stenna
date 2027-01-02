@@ -179,18 +179,22 @@ try {
   /* ---------- desktop ---------- */
   const page = await open({ viewport: { width: 1280, height: 860 } });
   const notes = page.getByRole("textbox", { name: "My notes" });
-  const transcript = page.getByRole("complementary", { name: "Transcript" });
-  const speakers = page.getByRole("complementary", { name: "Speakers" });
-  await transcript.waitFor();
+  const notesTab = page.getByRole("tab", { name: /^My notes/ });
+  const summaryTab = page.getByRole("tab", { name: /^Summary/ });
+  const transcriptTab = page.getByRole("tab", { name: /^Transcript/ });
+  const speakersTab = page.getByRole("tab", { name: /^Speakers/ });
+  const transcript = page.getByRole("tabpanel", { name: /^Transcript/ });
+  const speakers = page.getByRole("tabpanel", { name: /^Speakers/ });
   await shot(page, "desk-light");
-  // The summary is Markdown, in the same live preview as My notes: marks hidden, tasks shown but not ticked here.
+  // The summary renders inline Markdown cleanly with hidden marks, non-interactive task boxes, and literal headings.
   const summaryView = page.locator(".summary-view");
-  await summaryView.locator(".cm-md-strong", { hasText: "internal team" }).waitFor();
+  await summaryView.locator("strong", { hasText: "internal team" }).waitFor();
   assert.ok(!(await summaryView.innerText()).includes("**"), "The summary hides Markdown marks");
-  assert.ok(await summaryView.locator(".cm-md-checkbox").isDisabled(), "A task in the summary cannot be ticked");
+  assert.ok((await summaryView.locator(".ed-task-box").count()) > 0, "A task in the summary is shown");
   assert.ok((await summaryView.innerText()).includes("Next *steps*"), "A heading from a template shows literally, with no backslash");
 
   // Typing is stored, and a mode change, a stored copy coming back and undo all leave the text box alone.
+  await notesTab.click();
   await notes.click();
   await page.keyboard.press("Control+End");
   await page.keyboard.type(" Ask Priya.");
@@ -236,7 +240,8 @@ try {
   // A copy made straight after typing has the new words.
   await page.keyboard.press("Control+End");
   await page.keyboard.type(" Ask Sam.");
-  await page.getByRole("button", { name: "Copy", exact: true }).click();
+  await page.getByRole("button", { name: "Meeting actions" }).click();
+  await page.getByRole("menuitem", { name: "Copy plain text" }).click();
   await page.waitForFunction(() => window.shellTest.calls.some(([name]) => name === "render"));
   assert.ok((await calls(page, "render")).at(-1)[3].endsWith("Ask Sam."));
   // Leaving the box tells Stenna once. Leaving it again unchanged does not.
@@ -347,28 +352,16 @@ try {
   await page.getByRole("button", { name: "Use light theme" }).click();
   assert.equal(await themed(), "light");
 
-  // Panels move between the sides, and the choice is kept.
-  await page.getByRole("button", { name: "Move Transcript" }).click();
-  await page.getByRole("menuitem", { name: "Move to the left sidebar" }).click();
-  const note = await page.locator(".main-col:visible").boundingBox();
-  assert.ok((await transcript.boundingBox()).x < note.x, "Transcript is left of the note");
-  await speakers.waitFor();
-  assert.ok((await speakers.boundingBox()).x > note.x, "Speakers stays on the right");
-  await shot(page, "desk-moved");
-  await page.reload();
-  await transcript.waitFor();
-  assert.equal(await transcript.getAttribute("data-side"), "left");
-  await page.getByRole("button", { name: "Move Transcript" }).click();
-  await page.getByRole("menuitem", { name: "Reset panels" }).click();
-  await page.getByRole("button", { name: "Hide right sidebar" }).click();
-  await transcript.waitFor({ state: "hidden" });
-  // A note's source opens the transcript at its line.
+  // Unified tabs switch cleanly between Summary, Transcript, and Speakers, and citations jump to Transcript.
+  await summaryTab.click();
   await page.getByRole("button", { name: /^Show transcript at 0:20:58/ }).click();
+  await transcript.waitFor();
   await page.locator('.line[data-segment="30"]').waitFor();
-  assert.ok(await page.locator('.line[data-segment="30"]').evaluate((el) => {
-    const line = el.getBoundingClientRect(), box = el.closest(".transcript").getBoundingClientRect();
-    return line.top >= box.top && line.bottom <= box.bottom;
-  }), "The cited line is in view");
+  await page.getByRole("button", { name: "Back to Summary" }).click();
+  await summaryView.waitFor();
+  await speakersTab.click();
+  await speakers.waitFor();
+  await summaryTab.click();
   await page.getByRole("button", { name: "Hide left sidebar" }).click();
   await page.getByRole("complementary", { name: "Meetings" }).waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Show left sidebar" }).click();
@@ -488,7 +481,7 @@ try {
   });
   await mode(page, "Meetings");
   await page.getByRole("option", { name: /Roadmap sync/ }).click();
-  const written = page.getByRole("region", { name: "Meeting notes" });
+  const written = page.getByRole("region", { name: "Summary" });
   await written.getByRole("button", { name: "Rewrite summary…" }).click();
   const summary = page.getByRole("alertdialog");
   await summary.getByText(/Sends the transcript .* to Google\..*Antigravity keeps a copy of the transcript/).waitFor();
@@ -500,14 +493,14 @@ try {
     window.shellTest.patch({ settings: { ...settings, notes } });
   }, notesBefore);
 
-  // A narrow window shows one area at a time.
+  // A narrow window shows one area at a time, with the unified meeting tabs inside the note area.
   await page.setViewportSize({ width: 820, height: 800 });
-  await page.getByRole("group", { name: "Areas" }).getByRole("button", { name: "Transcript" }).click();
+  await transcriptTab.click();
   await transcript.waitFor();
   assert.equal(await notes.isVisible(), false);
   await fits(page);
   await shot(page, "compact-transcript");
-  await page.getByRole("group", { name: "Areas" }).getByRole("button", { name: "Note" }).click();
+  await notesTab.click();
   await notes.waitFor();
   await shot(page, "compact-note");
   // A desktop window as narrow as a phone keeps the calendar usable.
@@ -554,12 +547,12 @@ try {
   };
   const back = () => phone.evaluate(() => window.__stennaBack());
   const list = phone.getByRole("complementary", { name: "Meetings" });
-  const said = phone.getByRole("complementary", { name: "Transcript" });
+  const said = phone.getByRole("tabpanel", { name: /^Transcript/ });
   const myNotes = phone.getByRole("textbox", { name: "My notes" });
   await shot(phone, "phone-note");
   await fits(phone);
 
-  // Swiping right opens the left drawer, and left the right one. Up and down only scrolls.
+  // Swiping right opens the left drawer. Up and down only scrolls.
   await swipe(120, 320);
   await list.waitFor();
   assert.ok(await focused(phone.getByRole("button", { name: "Close Meetings" })));
@@ -571,40 +564,38 @@ try {
   await list.getByRole("button", { name: "Use dark theme" }).click();
   await swipe(300, 80);
   await list.waitFor({ state: "hidden" });
-  await swipe(300, 80);
+  await phone.getByRole("tab", { name: /^Transcript/ }).click();
   await said.waitFor();
   await shot(phone, "phone-transcript");
-  assert.equal(await back(), true);
-  await said.waitFor({ state: "hidden" });
+  await phone.getByRole("tab", { name: /^Summary/ }).click();
   await swipe(200, 260, 200, 300);
   assert.equal(await list.isVisible(), false);
 
-  // Back from a link restores the meeting, open panel, and playback position paused.
+  // Back from a link restores the meeting and playback position paused.
   await phone.evaluate(() => window.shellTest.patch({ playhead: { meeting: 1, at: 895000, playing: true, example: null } }));
   await phone.locator(".mh-people-btn").click();
-  const phoneSpeakers = phone.getByRole("complementary", { name: "Speakers" });
+  const phoneSpeakers = phone.getByRole("tabpanel", { name: /^Speakers/ });
   await phoneSpeakers.waitFor();
   await phoneSpeakers.getByRole("button", { name: "Examples for Priya Shah" }).click();
   await phoneSpeakers.getByRole("button", { name: /Meetings labelled Priya Shah/ }).click();
   await phone.getByRole("heading", { name: "Priya Shah", exact: true }).waitFor();
   assert.equal(await back(), true);
   await phone.getByRole("heading", { name: "Roadmap sync", exact: true }).waitFor();
-  await phoneSpeakers.waitFor();
   assert.deepEqual((await calls(phone, "seek")).at(-1), ["seek", 1, 895000, false]);
-  assert.equal(await back(), true);
-  await phoneSpeakers.waitFor({ state: "hidden" });
 
   // Swiping on the playback slider or participant row does not open a drawer.
   const scrub = await phone.locator(".player-bar .scrub").boundingBox();
   await swipe(scrub.x + 10, scrub.x + scrub.width - 10, scrub.y + scrub.height / 2);
   assert.equal(await list.isVisible(), false);
+  await phone.locator(".mh-people").scrollIntoViewIfNeeded();
   const peopleRow = await phone.locator(".mh-people").boundingBox();
   await swipe(peopleRow.x + 10, peopleRow.x + 180, peopleRow.y + peopleRow.height / 2);
   assert.equal(await list.isVisible(), false);
   await phone.evaluate(() => window.shellTest.patch({ playhead: null }));
 
-  // Back from a meeting's source returns to the same place in the note.
-  const scroll = phone.locator(".note-scroll:visible");
+  // Returning from the Meetings drawer keeps the document scroll position.
+  await phone.getByRole("tab", { name: /^Summary/ }).click();
+  const scroll = phone.locator(".doc-scroll:visible");
   await scroll.evaluate((el) => { el.scrollTop = 120; });
   const before = await scroll.evaluate((el) => el.scrollTop);
   await phone.getByRole("button", { name: "Show Meetings" }).click();
@@ -613,16 +604,8 @@ try {
   await list.waitFor({ state: "hidden" });
   assert.equal(await scroll.evaluate((el) => el.scrollTop), before);
 
-  // The transcript can sit below the note, which then stays usable.
-  await phone.locator(".main-col:visible").getByRole("button", { name: /Transcript/ }).click();
-  await phone.getByRole("button", { name: "Show below the note" }).click();
-  const [above, below] = [await scroll.boundingBox(), await said.boundingBox()];
-  assert.ok(below.y >= above.y + above.height - 1, "The transcript is below the note");
-  await shot(phone, "phone-below");
-  await phone.getByRole("button", { name: "Show beside the note" }).click();
-  await back();
-
   // Typing swaps the modes for formatting, swipes are left to the text, and formatting can be undone.
+  await phone.getByRole("tab", { name: /^My notes/ }).click();
   await myNotes.click();
   const tools = phone.getByRole("toolbar", { name: "Formatting" });
   await tools.waitFor();
@@ -702,12 +685,10 @@ try {
   await phone.evaluate(() => window.shellTest.patch({ recording: null }));
   if (await list.isVisible()) await back();
 
-  // Sideways, the transcript opens beside the note and covers none of it.
+  // Sideways, the unified tabs keep the transcript readable with no overflow.
   await phone.setViewportSize({ width: 820, height: 390 });
-  await phone.locator(".main-col:visible").getByRole("button", { name: /Transcript/ }).click();
+  await phone.getByRole("tab", { name: /^Transcript/ }).click();
   await said.waitFor();
-  const [left, right] = [await scroll.boundingBox(), await said.boundingBox()];
-  assert.ok(right.x >= left.x + left.width - 1, "The transcript is beside the note");
   await fits(phone);
   await shot(phone, "phone-sideways");
 
@@ -719,9 +700,10 @@ try {
   assert.equal(await phone.getByRole("tab", { name: "Dictation" }).count(), 0);
   await context.close();
 
-  // Marked moments (#108): shown in meeting view, inline in transcript, and as
+  // Marked moments (#108): shown in My notes tab, inline in transcript, and as
   // ticks on the playback scrubber; selecting one jumps and seeks without auto-playing.
   const momentsPage = await open({ viewport: { width: 1280, height: 800 } });
+  await momentsPage.getByRole("tab", { name: /^My notes/ }).click();
   const momentsSection = momentsPage.getByRole("region", { name: "Marked moments" });
   await momentsSection.waitFor();
   assert.equal(await momentsPage.locator(".scrub-tick").count(), 2, "Scrubber shows a tick per marked moment");
@@ -729,10 +711,12 @@ try {
   await momentsPage.locator('.moment-mark[data-moment="102"][data-active]').waitFor();
   const seekCall = await momentsPage.evaluate(() => window.shellTest.calls.findLast((c) => c[0] === "seek"));
   assert.deepEqual(seekCall, ["seek", 1, 1280000, false], "Jumping to a moment seeks without auto-playing");
+  await momentsPage.getByRole("tab", { name: /^My notes/ }).click();
   await momentsSection.getByRole("button", { name: /Remove mark at .*21:20/ }).click();
   assert.equal(await momentsPage.locator(".scrub-tick").count(), 1, "Removing a moment updates the list and scrubber");
 
   // Transcript sections can also be marked as moments after the fact (e.g. imported recordings).
+  await momentsPage.getByRole("tab", { name: /^Transcript/ }).click();
   const firstLine = momentsPage.locator('.line[data-segment="1"]');
   await firstLine.hover();
   const markBtn = firstLine.getByRole("button", { name: /Mark moment at / });
