@@ -136,7 +136,7 @@ try {
   assert.equal(new Set(looks.values()).size, names.length, "Every theme looks different");
 
   // A theme may change the interface's font, and never the reading font.
-  const fonts = () => page.evaluate(() => [".mh-sub", ".line-txt"].map((s) => getComputedStyle(document.querySelector(s)).fontFamily.includes("Courier")));
+  const fonts = () => page.evaluate(() => [".mh-sub", ".ed-prose"].map((s) => getComputedStyle(document.querySelector(s)).fontFamily.includes("Courier")));
   await theme.selectOption("Typewriter");
   assert.deepEqual(await fonts(), [true, false]);
   await theme.selectOption("Default");

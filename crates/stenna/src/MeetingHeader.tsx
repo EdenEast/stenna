@@ -1,5 +1,5 @@
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
-import { ArrowDown, Check, Copy, Ellipsis } from "lucide-react";
+import { Check, Copy, Ellipsis } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { api } from "./api";
 import type { Detail, ExportFormat, Overview, Redo, SpeechModel } from "./bindings";
@@ -40,7 +40,6 @@ export function MeetingHeader({
   // Picked for this meeting only, starting from the meetings' own.
   const [voice, setVoice] = useState<SpeechModel>(models.inUse);
   const voiceReady = models.speech.some(({ id, installed }) => id === voice && installed);
-  const longNotes = detail.notes?.sections.some(({ items }) => items.length > 3 || items.some(({ text }) => text.length > 280)) ?? false;
   const setAsking = ask;
   // Each time it is asked, from here or from the transcript.
   useEffect(() => {
@@ -56,16 +55,19 @@ export function MeetingHeader({
   useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
 
   // What was just typed belongs in what leaves Stenna, so it is stored first.
+  async function copyRecap() {
+    await storeNotes(meeting.id);
+    const text = detail.notes ? await api.recap(meeting.id) : await api.render(meeting.id, "text");
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    window.clearTimeout(copiedTimer.current);
+    copiedTimer.current = window.setTimeout(() => setCopied(false), 2000);
+  }
+
   async function copy(format: ExportFormat) {
     await storeNotes(meeting.id);
     await navigator.clipboard.writeText(await api.render(meeting.id, format));
-    if (format === "text") {
-      setCopied(true);
-      window.clearTimeout(copiedTimer.current);
-      copiedTimer.current = window.setTimeout(() => setCopied(false), 2000);
-    } else {
-      say("Copied as Markdown.");
-    }
+    say(format === "markdown" ? "Copied as Markdown." : "Copied as plain text.");
   }
 
   async function save() {
@@ -98,9 +100,11 @@ export function MeetingHeader({
           save={(text) => run(api.renameMeeting(meeting.id, text))} />
         <div className="mh-actions">
           {!isLive && canExport && (
-            <button type="button" className="btn ghost copy-button" onClick={() => run(copy("text"))}>
-              {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-              {copied ? "Copied" : "Copy"}
+            <button type="button" className="btn ghost copy-button"
+              title={detail.notes ? "Copy the notes without the transcript" : "Copy meeting as plain text"}
+              onClick={() => run(copyRecap())}>
+              {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+              {copied ? "Copied" : "Copy recap"}
             </button>
           )}
           {!isLive && (
@@ -124,7 +128,7 @@ export function MeetingHeader({
         </div>
       </div>
 
-      <div className="mh-meta">
+      <div className="mh-meta" data-no-swipe="">
         <div className="mh-sub">
           <span>
             {isLive
@@ -173,16 +177,6 @@ export function MeetingHeader({
           )}
         </div>
       </div>
-
-      {longNotes && !isLive && (
-        <button type="button" className="btn ghost sm jump-notes" onClick={({ currentTarget }) => {
-          const notes = currentTarget.closest("article")?.querySelector<HTMLElement>(".my-notes");
-          notes?.scrollIntoView({ block: "start" });
-          notes?.focus({ preventScroll: true });
-        }}>
-          Jump to My notes <ArrowDown size={14} aria-hidden="true" />
-        </button>
-      )}
 
       {meeting.state.kind === "interrupted" && (
         <p className="callout">

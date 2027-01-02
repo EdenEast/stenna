@@ -183,8 +183,8 @@ try {
   assert.deepEqual(await lastCall(), ["select", 1]);
   await page.getByRole("tab", { name: "Meetings", selected: true }).waitFor();
 
-  // A named speaker in the meeting's Speakers panel links back to their People page.
-  await page.getByRole("complementary", { name: "Transcript" }).getByRole("button", { name: /^Speakers/ }).click();
+  // A named speaker in the meeting's Speakers tab links back to their People page.
+  await page.getByRole("tab", { name: /^Speakers/ }).click();
   await page.getByRole("button", { name: "Examples for Priya Shah" }).click();
   await page.getByRole("button", { name: "Meetings labelled Priya Shah (3)" }).click();
   await page.getByRole("tab", { name: "People", selected: true }).waitFor();

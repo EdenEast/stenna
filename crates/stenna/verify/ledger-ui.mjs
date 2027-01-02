@@ -101,16 +101,20 @@ try {
   for (const tab of await page.getByRole("tab").all()) {
     assert.ok(await tab.evaluate((el) => document.getElementById(el.getAttribute("aria-controls"))?.getAttribute("aria-labelledby") === el.id));
   }
-  // A half-typed speaker name survives switching panels.
-  const transcript = page.getByRole("complementary", { name: "Transcript" });
-  const speakers = page.getByRole("complementary", { name: "Speakers" });
-  await transcript.getByRole("button", { name: /^Speakers/ }).click();
+  // A half-typed speaker name survives switching tabs.
+  const transcriptTab = page.getByRole("tab", { name: /^Transcript/ });
+  const speakersTab = page.getByRole("tab", { name: /^Speakers/ });
+  const summaryTab = page.getByRole("tab", { name: /^Summary/ });
+  const transcript = page.getByRole("tabpanel", { name: /^Transcript/ });
+  const speakers = page.getByRole("tabpanel", { name: /^Speakers/ });
+  await speakersTab.click();
   const speakerName = speakers.getByRole("textbox", { name: "Name of Speaker 2" });
   await speakerName.fill("Alex");
-  await speakers.getByRole("button", { name: /^Transcript/ }).click();
+  await transcriptTab.click();
   await transcript.waitFor();
-  await transcript.getByRole("button", { name: /^Speakers/ }).click();
+  await speakersTab.click();
   assert.equal(await speakerName.inputValue(), "Alex");
+  await summaryTab.click();
   // The modes support keyboard navigation.
   for (const [from, key, to] of [["Meetings", "ArrowDown", "Dictation"], ["Dictation", "ArrowDown", "People"], ["People", "ArrowUp", "Dictation"], ["Dictation", "ArrowUp", "Meetings"]]) {
     await page.getByRole("tab", { name: from }).press(key);
@@ -207,14 +211,8 @@ try {
   // 2b. Colour speaker names: default ON colours speaker names only (transcript, note citations, Speakers panel),
   // keeps unknown speakers/timestamps/body/borders neutral, persists toggle across reloads and theme switches in Light & Dark.
   async function readSurfaceColours() {
-    await transcript.waitFor();
-    const txAndNotes = await page.evaluate(() => {
-      const color = (sel) => {
-        const el = document.querySelector(sel);
-        if (!el) throw new Error(`Missing element: ${sel}`);
-        return getComputedStyle(el).color;
-      };
-      const line2 = document.querySelector('.line[data-segment="2"]');
+    await summaryTab.click();
+    const notesCites = await page.evaluate(() => {
       const cites = [...document.querySelectorAll(".note-source")];
       const citeByPrefix = (prefix) => {
         const btn = cites.find((el) => el.querySelector(".note-source-name")?.textContent?.trim() === prefix);
@@ -225,6 +223,21 @@ try {
         };
       };
       return {
+        citeYou: citeByPrefix("You"),
+        citePriya: citeByPrefix("Priya"),
+        citeOthers: citeByPrefix("Others"),
+      };
+    });
+    await transcriptTab.click();
+    await transcript.waitFor();
+    const tx = await page.evaluate(() => {
+      const color = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) throw new Error(`Missing element: ${sel}`);
+        return getComputedStyle(el).color;
+      };
+      const line2 = document.querySelector('.line[data-segment="2"]');
+      return {
         attr: document.documentElement.dataset.colourSpeakerNames,
         theme: document.documentElement.dataset.theme,
         youName: color('.line[data-segment="1"] .line-nm'),
@@ -234,20 +247,16 @@ try {
         priyaBorderLeftWidth: getComputedStyle(line2).borderLeftWidth,
         speaker2Name: color('.line[data-segment="3"] .line-nm'),
         othersName: color('.line[data-segment="4"] .line-nm'),
-        citeYou: citeByPrefix("@You"),
-        citePriya: citeByPrefix("@Priya"),
-        citeOthers: citeByPrefix("@Others"),
       };
     });
-    await transcript.getByRole("button", { name: /^Speakers/ }).click();
+    await speakersTab.click();
     await speakers.waitFor();
     const panelNames = await page.evaluate(() => {
       const names = [...document.querySelectorAll(".spks .whd strong, .spks .skh strong")];
       return Object.fromEntries(names.map((el) => [el.textContent.trim(), getComputedStyle(el).color]));
     });
-    await speakers.getByRole("button", { name: /^Transcript/ }).click();
-    await transcript.waitFor();
-    return { ...txAndNotes, panelNames };
+    await summaryTab.click();
+    return { ...tx, ...notesCites, panelNames };
   }
 
   // Light scheme, enabled by default.

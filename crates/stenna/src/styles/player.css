@@ -1,4 +1,4 @@
-/* ---------- V13 calm waveform player bar ---------- */
+/* ---------- V5 slim, quiet waveform player bar ---------- */
 .player-shell {
   flex: none;
   background: var(--bg2);
@@ -6,11 +6,13 @@
   container: player / inline-size;
 }
 .player-bar {
+  width: min(100%, 720px);
+  margin: 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 53px;
-  padding: 0 13px;
+  min-height: 48px;
+  padding: 0 clamp(16px, 4vw, 32px);
   font-variant-numeric: tabular-nums;
   font-size: 12.5px;
   color: var(--t2);

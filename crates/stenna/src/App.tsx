@@ -1,7 +1,7 @@
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { CalendarDays, FileText, Mic, PanelLeft, PanelRight, Plus, Settings as SettingsIcon, Users } from "lucide-react";
+import { CalendarDays, FileText, Mic, PanelLeft, Plus, Settings as SettingsIcon, Users } from "lucide-react";
 import { StennaMark } from "./StennaMark";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, on } from "./api";
 import { handleBack } from "./back";
 import type { Detail, Found, Hit, Models, Overview, Pack, People, Update } from "./bindings";
@@ -13,9 +13,9 @@ import { DictationArea, DictationStrip } from "./Dictation";
 import { Confirm } from "./Confirm";
 import { ImportStrip, isImportRunning } from "./Import";
 import { Library, type Result } from "./Library";
-import { MeetingPane, meetingPanels } from "./MeetingPane";
+import { MeetingPane, type MeetingTab } from "./MeetingPane";
 import { flushNotes, giveDraftTo } from "./myNotes";
-import { defaultPanels, loadPanels, savePanels, viewPanels, type PanelPrefs } from "./panels";
+import { loadPanels, savePanels, type PanelPrefs } from "./panels";
 import { findPerson, PeopleArea } from "./People";
 import { Prepare, shownKeys } from "./Prepare";
 import { applyReadingPrefs, loadReadingPrefs, saveReadingPrefs, type ReadingPrefs } from "./reading";
@@ -23,8 +23,7 @@ import { ownLook } from "./theme";
 import { RecordingStrip } from "./Recording";
 import { SettingsDialog, type SettingsTab } from "./SettingsDialog";
 import { WelcomeSetup } from "./WelcomeSetup";
-import { MainBar, ShellContext, ThemeButton, useDrawerFocus, useFrame, useSwipe, useSwipeHint, type Mode, type Pane, type Panel } from "./shell";
-import type { Panels } from "./SidePanel";
+import { MainBar, ShellContext, ThemeButton, useDrawerFocus, useFrame, useSwipe, useSwipeHint, type Mode, type Pane } from "./shell";
 import { fileSize, percent, speechModel } from "./text";
 
 const noHits: readonly Hit[] = [];
@@ -90,7 +89,10 @@ export function App() {
   const [pane, setPane] = useState<Pane>("main");
   const [panelPrefs, setPanelPrefs] = useState<PanelPrefs>(loadPanels);
   useEffect(() => savePanels(panelPrefs), [panelPrefs]);
-  const [below, setBelow] = useState(false);
+  const [requestedTab, setRequestedTab] = useState<{ tab: MeetingTab; seq: number }>();
+  const requestMeetingTab = useCallback((tab: MeetingTab) => {
+    setRequestedTab((prev) => ({ tab, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
   // The places links led away from, newest last.
   const [trail, setTrail] = useState<readonly Place[]>([]);
   const [hint, hideHint] = useSwipeHint();
@@ -381,14 +383,11 @@ export function App() {
   }, []);
 
   const detailShown = detail !== undefined && detail.meeting.id === shown;
-  const hasPanels = activeMode === "meetings" && detailShown;
-  // On a phone, swiping moves along a row: the sidebar, the main area, then the panels.
+  // On a phone, swiping right opens the sidebar and swiping left returns to the document.
   const swipe = useSwipe(layout === "phone", (direction) => {
     hideHint();
-    const right = pane === "transcript" || pane === "speakers";
-    if (direction === "right") setPane(right && !below ? "main" : "list");
+    if (direction === "right") setPane("list");
     else if (pane === "list") setPane("main");
-    else if (pane === "main" && hasPanels) setPane(panelPrefs.front);
   });
 
   if (!overview) return null;
@@ -403,9 +402,9 @@ export function App() {
 
   function open(meeting: number) {
     const hit = results.find((result) => result.meeting.id === meeting)?.hits[0]?.segment;
-    // A search result shows its line. On a phone or in a compact window that is the transcript.
-    if (hit !== undefined) showPanel("transcript");
-    else setPane("main");
+    setPane("main");
+    if (hit !== undefined) requestMeetingTab("transcript");
+    else if (toName) requestMeetingTab("speakers");
     // The meeting already open comes back where it was.
     if (meeting === shown) return;
     setActive(hit);
@@ -416,13 +415,8 @@ export function App() {
   function openAt(meeting: number, segment?: number) {
     follow("meetings");
     setActive(segment);
-    if (segment !== undefined) showPanel("transcript");
+    if (segment !== undefined) requestMeetingTab("transcript");
     if (meeting !== shown) run(api.select(meeting));
-  }
-
-  function showPanel(panel: Panel) {
-    setPanelPrefs((prefs) => ({ ...prefs, front: panel, ...(layout === "wide" ? { [prefs.side[panel]]: true } : {}) }));
-    if (layout !== "wide") setPane(panel);
   }
 
   function search(next: string) {
@@ -483,27 +477,8 @@ export function App() {
   const canRecord = overview.models.ready && !overview.starting;
   const recordKeys = shownKeys(overview.settings, "record");
 
-  // The left sidebar holds a mode's list and any panels moved there.
-  const view = viewPanels(detailShown ? meetingPanels(detail, isViewingLive) : [], panelPrefs, frame, pane);
-  const rightPanels = view.has.some((panel) => panelPrefs.side[panel] === "right");
-  const widest = Math.max(250, window.innerWidth - 48 - (panelPrefs.left ? 300 : 0) - 340);
-  const rightWidth = Math.min(widest, panelPrefs.width ?? Math.round(Math.min(360, Math.max(250, window.innerWidth * 0.28))));
   /** A drawer is over a phone's main area. */
-  const covered = layout === "phone" && pane !== "main" && (pane === "list" || (!below && !frame.sideways && view.shown.length > 0));
-  const panels: Panels = {
-    view,
-    prefs: panelPrefs,
-    below,
-    setBelow,
-    show: showPanel,
-    hide: (panel) => (layout === "wide" ? closeSide(panelPrefs.side[panel]) : setPane("main")),
-    move: (panel, side) => setPanelPrefs((prefs) => ({ ...prefs, side: { ...prefs.side, [panel]: side }, front: panel, [side]: true })),
-    reset: () => setPanelPrefs({ ...defaultPanels, front: panelPrefs.front }),
-    width: {
-      now: rightWidth, min: 250, max: widest,
-      set: (width) => setPanelPrefs((prefs) => ({ ...prefs, width })),
-    },
-  };
+  const covered = layout === "phone" && pane === "list";
 
   const last = trail.at(-1);
   const back = last && { label: modeLabel(last.mode), go: goBack };
@@ -535,7 +510,6 @@ export function App() {
   const meetingAreas = [
     { pane: "list" as const, label: "Meetings" },
     { pane: "main" as const, label: "Note" },
-    ...view.has.map((panel) => ({ pane: panel, label: panel === "transcript" ? "Transcript" : "Speakers" })),
   ];
   const left = { "data-left": panelPrefs.left || undefined };
 
@@ -586,10 +560,7 @@ export function App() {
           {banners}
 
           {/* Every mode stays on the page, so coming back finds it as it was, with undo intact. */}
-          <TabsPanel value="meetings" className="mode" keepMounted {...left}
-            data-left-panel={view.shown.some((panel) => panelPrefs.side[panel] === "left") || undefined}
-            data-right={(rightPanels && panelPrefs.right) || undefined}
-            style={{ "--right": `${rightWidth}px` } as CSSProperties}>
+          <TabsPanel value="meetings" className="mode" keepMounted {...left}>
             <Library
               overview={overview}
               query={query}
@@ -615,14 +586,6 @@ export function App() {
                   <Plus size={16} aria-hidden="true" /> New meeting
                 </button>
               )}
-              {layout === "wide" && rightPanels && (
-                <button type="button" className="icon-btn" data-toggles="right" aria-expanded={panelPrefs.right}
-                  aria-label={panelPrefs.right ? "Hide right sidebar" : "Show right sidebar"}
-                  title={panelPrefs.right ? "Hide right sidebar" : "Show right sidebar"}
-                  onClick={() => setPanelPrefs((prefs) => ({ ...prefs, right: !prefs.right }))}>
-                  <PanelRight size={18} aria-hidden="true" />
-                </button>
-              )}
             </MainBar>
             {detailShown ? (
               <MeetingPane
@@ -635,11 +598,11 @@ export function App() {
                 otherMatchCount={otherMatchCount}
                 active={active}
                 setActive={setActive}
+                requestedTab={requestedTab}
                 run={run}
                 say={say}
                 openSettings={openSettings}
                 close={closeMeeting}
-                panels={panels}
                 personLink={(name) => {
                   const found = findPerson(people, name);
                   return found && { meetings: found.meetings, open: () => { setPerson(found.name); follow("people"); } };
@@ -690,7 +653,8 @@ export function App() {
                 setTag(null);
                 setToName(true);
                 follow("meetings", "list");
-                setPanelPrefs((prefs) => ({ ...prefs, left: true, front: "speakers" }));
+                setPanelPrefs((prefs) => ({ ...prefs, left: true }));
+                requestMeetingTab("speakers");
                 // A meeting with every speaker named would sit beside a list without it.
                 if (shown !== null && !people?.unnamedMeetings.includes(shown)) run(api.select(null));
               }}

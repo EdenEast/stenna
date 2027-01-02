@@ -1,5 +1,5 @@
-import { Check, Copy, Play, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Play, RefreshCw } from "lucide-react";
+import { useState, type CSSProperties } from "react";
 import { api } from "./api";
 import type { Detail, Hit, LanguageModel, Overview, Speaker, Term } from "./bindings";
 import { ModelPair } from "./ModelPair";
@@ -58,18 +58,7 @@ export function MeetingNotes({
   }
 
   return (
-    <section className="written" aria-label="Meeting notes">
-      <div className="notes-head">
-        <h2>Summary</h2>
-        {writing ? (
-          <span className="notes-src" role="status">Writing the summary…</span>
-        ) : canWriteNotes && (
-          <button type="button" className="btn ghost sm" onClick={ask}>
-            <RefreshCw size={14} aria-hidden="true" /> {notes ? "Rewrite summary…" : "Create summary…"}
-          </button>
-        )}
-      </div>
-
+    <section className="written" aria-label="Summary">
       {notes?.outdated && (
         <p className="notes-outdated" role="status">
           The transcript changed after this summary was written. Rewrite the summary to update it and its links to the transcript.
@@ -77,25 +66,41 @@ export function MeetingNotes({
       )}
       {notes ? (
         <SummaryView notes={notes} speakers={detail.speakers} terms={terms} lineById={lineById} currentId={currentId} playing={playing} openSource={openSource} />
-      ) : !writing && (
-        <p className="notes-empty">
-          {meeting.state.kind === "processing"
-            ? "The summary is written after speakers are found."
-            : canWriteNotes
-              ? "No summary yet. Stenna can write one from the transcript, in the sections the template asks for."
-              : "No summary yet."}
-        </p>
-      )}
-      {notes && (
-        <div className="notes-tools-row">
-          <span className="notes-src">
-            Written by {notes.author}
-            {writtenWith !== undefined && ` · ${writtenWith.name}`}
-          </span>
-          <CopyRecap meeting={meeting.id} run={run} />
+      ) : writing ? (
+        <div className="summary-empty" role="status">
+          <p className="notes-empty">Writing the summary…</p>
+        </div>
+      ) : (
+        <div className="summary-empty">
+          <p className="notes-empty">
+            {meeting.state.kind === "processing"
+              ? "The summary is written after speakers are found."
+              : canWriteNotes
+                ? "No summary yet. Stenna can write one from the transcript, in the sections the template asks for."
+                : "No summary yet."}
+          </p>
+          {canWriteNotes && (
+            <button type="button" className="btn ghost sm" onClick={ask}>
+              <RefreshCw size={14} aria-hidden="true" /> Create summary…
+            </button>
+          )}
         </div>
       )}
       {error !== undefined && <p className="notes-error" role="alert">Could not write the summary. {error}</p>}
+      {notes && (
+        <footer className="doc-tab-foot">
+          <span className="notes-src">
+            {writing
+              ? "Writing the summary…"
+              : <>Written by {notes.author}{writtenWith !== undefined && ` · ${writtenWith.name}`}</>}
+          </span>
+          {!writing && canWriteNotes && (
+            <button type="button" className="btn ghost sm" onClick={ask}>
+              <RefreshCw size={13} aria-hidden="true" /> Rewrite summary…
+            </button>
+          )}
+        </footer>
+      )}
 
       <Confirm open={asking} setOpen={setAsking} title={notes ? "Rewrite summary" : "Create summary"} action={action}
         tone="primary" disabled={writing || !canWriteNotes || (!ready && !noServer)}
@@ -137,26 +142,6 @@ export function MeetingNotes({
         )}
       </Confirm>
     </section>
-  );
-}
-
-/** Copies the notes as plain text, without the transcript, and says so for two seconds. */
-function CopyRecap({ meeting, run }: { meeting: number; run: (request: Promise<unknown>) => void }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<number>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  const copy = async () => {
-    await navigator.clipboard.writeText(await api.recap(meeting));
-    setCopied(true);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setCopied(false), 2000);
-  };
-  return (
-    <button type="button" className="btn ghost sm recap-copy" title="Copy the notes without the transcript"
-      onClick={() => run(copy())}>
-      {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-      {copied ? "Copied" : "Copy recap"}
-    </button>
   );
 }
 

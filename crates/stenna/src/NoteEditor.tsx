@@ -230,11 +230,13 @@ export function NoteBox({ box, label, placeholder, initial, sourceMode = false, 
 }
 
 /** The person's own notes on a meeting, stored as they type. `action` sits beside their heading. */
-export function MyNotes({ meeting, saved, people, action }: {
+export function MyNotes({ meeting, saved, people, action, hideHeading = false }: {
   meeting: number;
   saved: string;
   people?: readonly MentionPerson[];
   action?: (box: RefObject<NoteBoxHandle | null>) => ReactNode;
+  /** Omit the `My notes` heading when shown inside a dedicated `My notes` tab. */
+  hideHeading?: boolean;
 }) {
   const box = useRef<NoteBoxHandle>(null);
   const timer = useRef<number>(undefined);
@@ -267,13 +269,14 @@ export function MyNotes({ meeting, saved, people, action }: {
   }, [meeting]);
 
   return (
-    // Focusable, so "Jump to My notes" lands here.
-    <section className="my-notes" tabIndex={-1}>
+    <section className={hideHeading ? "my-notes my-notes-tab" : "my-notes"} tabIndex={-1}>
       <div className="my-notes-head">
-        <h2>My notes</h2>
-        <button type="button" className="btn ghost sm my-notes-edit" onClick={() => box.current?.focus()}>
-          <Pencil size={14} aria-hidden="true" /> Edit notes
-        </button>
+        {!hideHeading && <h2>My notes</h2>}
+        {!hideHeading && (
+          <button type="button" className="btn ghost sm my-notes-edit" onClick={() => box.current?.focus()}>
+            <Pencil size={14} aria-hidden="true" /> Edit notes
+          </button>
+        )}
         <SourceModeToggle sourceMode={sourceMode} toggle={toggleSourceMode} />
         {action?.(box)}
       </div>
