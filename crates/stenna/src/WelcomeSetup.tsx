@@ -45,8 +45,8 @@ const STEPS: readonly { id: StepId; label: string }[] = [
 const PHONE_STEPS = STEPS.filter(({ id }) => id !== "language")
   .map((step) => (step.id === "audio" ? { ...step, label: "Microphone" } : step));
 
-/** What tidies dictations: a model on this device, the provider in use now, or nothing. */
-type LanguageChoice = CleanupModel | "provider" | "none";
+/** What tidies dictations: a model on this device, or the provider in use now. */
+type LanguageChoice = CleanupModel | "provider";
 
 type Run = (request: Promise<unknown>) => void;
 
@@ -77,8 +77,8 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
   const { list: harnesses } = useHarnesses(writesNow === "provider");
   const providerName = languageName(everyday.language, models.cleanup, harnesses);
   // A new install tidies nothing yet, so the guide suggests the recommended model.
-  const [language, setLanguage] = useState<LanguageChoice>(everyday.way === "exact" && !overview.firstSetup ? "none"
-    : writesNow ?? "s1-mini");
+  const [useLanguage, setUseLanguage] = useState(!(everyday.way === "exact" && !overview.firstSetup));
+  const [language, setLanguage] = useState<LanguageChoice>(writesNow ?? "s1-mini");
   const [moreSpeech, setMoreSpeech] = useState(false);
   // The model in use is always among the first.
   const [firstSpeech] = useState<ReadonlySet<SpeechModel>>(() => new Set([...FEATURED_SPEECH, speech]));
@@ -107,16 +107,15 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
   // The app's own banners are not in this window.
   const shownProblem = problem ?? overview.problems[0];
   const isLast = stepIndex === steps.length - 1;
-  const cleanupOn = language !== "none";
 
   const selectedSpeechInfo = models.speech.find((m) => m.id === speech) ?? models.speech[0];
-  /** `undefined` for a provider or none, which have nothing to download. */
-  const selectedCleanupInfo = models.cleanup.find((m) => m.id === language);
+  /** `undefined` when turned off or using a provider, which have nothing to download. */
+  const selectedCleanupInfo = useLanguage ? models.cleanup.find((m) => m.id === language) : undefined;
 
   const anySpeechInstalled = models.speech.some((m) => m.installed);
   const needsShared = !anySpeechInstalled;
   const speechNeedsDownload = Boolean(selectedSpeechInfo && !selectedSpeechInfo.installed);
-  const cleanupNeedsDownload = Boolean(!mobile && cleanupOn && selectedCleanupInfo && !selectedCleanupInfo.installed);
+  const cleanupNeedsDownload = Boolean(!mobile && selectedCleanupInfo && !selectedCleanupInfo.installed);
 
   const speechBytesToDownload = speechNeedsDownload && selectedSpeechInfo
     ? selectedSpeechInfo.size + (needsShared ? models.sharedSize : 0)
@@ -141,7 +140,7 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
     if (!mobile) {
       const wasOn = everyday.way !== "exact";
       // Nothing is tidied until there is a model to do it.
-      const on = language !== "none" && (wasOn || willDownload || !cleanupNeedsDownload);
+      const on = useLanguage && (wasOn || willDownload || !cleanupNeedsDownload);
       // A model that still has to download does not replace one that works.
       // It does replace a provider, since the words must stay here from now on.
       const switchTo = on && language !== "provider" && language !== writesNow
@@ -205,7 +204,6 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
     ...models.cleanup.map(({ id, name, tags, brief, languages, size, installed, recommended }) => ({
       id, name, tags, languages, installed, about: brief, size: fileSize(size), badge: recommended ? "Recommended" : undefined,
     })),
-    { id: "none", name: "No language model", tags: [], about: "Pastes your words as you said them.", languages: "Any", size: "–", installed: false },
   ];
 
   const keys = (setting: { keys: string }) => setting.keys === "" ? "not set" : keyLabel(setting.keys);
@@ -218,7 +216,8 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
     { step: "audio", label: "Hotkeys", desktop: true, value: settings.shortcuts === "external" ? "Set in your desktop"
       : `Meeting ${keys(settings.record)}, dictation ${keys(settings.dictate)}` },
     { step: "voice", label: "Voice model", value: selectedSpeechInfo ? withSize(selectedSpeechInfo) : speech },
-    { step: "language", label: "Language model", desktop: true, value: language === "provider" ? `${providerName} · ${sentTo(everydayTo)}`
+    { step: "language", label: "Language model", desktop: true, value: !useLanguage ? "None"
+      : language === "provider" ? `${providerName} · ${sentTo(everydayTo)}`
       : selectedCleanupInfo ? withSize(selectedCleanupInfo) : "None" },
   ];
 
@@ -347,7 +346,17 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
           {currentStep === "language" && (
             <>
               {heading("Choose a language model", "It fixes punctuation and removes filler words after you dictate.")}
-              <ModelTable label="Language model" rows={languageRows} chosen={language} choose={setLanguage} />
+              <label className="welcome-check">
+                <input type="checkbox" checked={useLanguage}
+                  onChange={({ currentTarget }) => setUseLanguage(currentTarget.checked)} />
+                <span>
+                  <strong>Use a cleanup language model</strong>
+                  <small>{useLanguage ? "Uncheck to paste your words as you said them." : "Pastes your words as you said them."}</small>
+                </span>
+              </label>
+              {useLanguage && (
+                <ModelTable label="Language model" rows={languageRows} chosen={language} choose={setLanguage} />
+              )}
             </>
           )}
 
