@@ -399,7 +399,8 @@ try {
     await fresh.waitForFunction(() => window.modesTest.calls.some(([name, change]) => name === "changeSetting" && change.kind === "setupCompleted"));
     const saved = (await calls(fresh, "changeSetting")).map(([change]) => change).filter(({ kind }) => kind === "saveMode");
     assert.deepEqual(saved.map(({ mode }) => [mode.way, mode.language.model]), download ? [["tidy", "s1-mini"]] : []);
-    assert.deepEqual((await calls(fresh, "downloadModels")).flat(), download ? ["orukeet", "s1-mini"] : []);
+    // In one request, so that a retry of the first keeps the second.
+    assert.deepEqual(await calls(fresh, "downloadModels"), download ? [["orukeet", "s1-mini"]] : []);
     await fresh.close();
   }
 

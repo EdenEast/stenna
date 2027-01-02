@@ -170,9 +170,9 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
 
     const work = async () => {
       await saveModelChoices(startDownload);
+      // These choices replace what retrying an earlier failure would bring back.
+      await api.dismissFailedDownload();
       if (startDownload) {
-        // These choices replace what retrying an earlier failure would bring back.
-        await api.dismissFailedDownload();
         await api.downloadModels(...(speechNeedsDownload ? [speech] : []),
           ...(cleanupNeedsDownload && selectedCleanupInfo ? [selectedCleanupInfo.id] : []));
       }
@@ -383,7 +383,7 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
 
       {shownProblem !== undefined && (
         <p className="welcome-problem setting-problem" role="alert">
-          {shownProblem}{" "}
+          {shownProblem}{problem === undefined && overview.problems.length > 1 && ` and ${overview.problems.length - 1} earlier`}{" "}
           <button type="button" className="link-btn" onClick={problem === undefined ? () => run(api.dismissProblems()) : dismissProblem}>Dismiss</button>
         </p>
       )}

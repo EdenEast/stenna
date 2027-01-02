@@ -447,6 +447,14 @@ impl AppState {
         self.models.failed.take_if(|failed| failed.pack == pack)
     }
 
+    /// The user has chosen a speech model since a download failed, so its
+    /// retry must not switch.
+    fn forget_failed_switch(&mut self) {
+        if let Some(failed) = &mut self.models.failed {
+            failed.switch = None;
+        }
+    }
+
     /// Forgets the failed download, and what a retry would have picked up.
     pub fn dismiss_failed_download(&mut self) {
         self.models.failed = None;
@@ -1191,10 +1199,8 @@ impl AppState {
             }
             _ => None,
         };
-        if let Change::Page(SettingChange::SpeechModel { .. }) = change
-            && let Some(failed) = &mut self.models.failed
-        {
-            failed.switch = None;
+        if let Change::Page(SettingChange::SpeechModel { .. }) = change {
+            self.forget_failed_switch();
         }
         if let Change::Page(SettingChange::SetupCompleted { done: true }) = change {
             // Even if it cannot be saved, the guide must let the user go.
@@ -1244,6 +1250,9 @@ impl AppState {
             &reserved_modes,
             shortcuts,
         )?;
+        if include_settings {
+            self.forget_failed_switch();
+        }
         if imported.modes.replaced {
             self.dictation.kept = crate::modes::Kept::default();
         }
@@ -2487,7 +2496,9 @@ mod tests {
                 )))
         );
 
-        // Re-importing the active speech model cancels the earlier pending switch.
+        // Re-importing the active speech model cancels the earlier pending
+        // switch, and the one a retry would have made.
+        failed_switch(&mut state, SpeechModel::ParakeetV2);
         let revert_model = Settings {
             speech_model: SpeechModel::ParakeetUltra.id().to_owned(),
             ..state.settings().clone()
@@ -2495,6 +2506,8 @@ mod tests {
         state
             .import_settings(&bundle_from(&revert_model), true, None, None)
             .unwrap();
+        assert_eq!(state.models.pending_speech_switch, None);
+        state.request_download(SpeechModel::ParakeetV2.into());
         assert_eq!(state.models.pending_speech_switch, None);
 
         // When no speech model is installed yet, importing a different uninstalled
