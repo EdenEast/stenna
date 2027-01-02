@@ -198,8 +198,8 @@ try {
   assert.equal((await calls(page, "saveMyNotes")).at(-1)[2], "Check how recording recovers after a call interruption. Ask Priya.");
   await page.evaluate(() => window.shellTest.patch({ revision: 2 }));
   await mode(page, "Dictation");
-  // Dictation has its own sidebar, without the meetings.
-  await page.getByRole("complementary", { name: "Recent dictations" }).getByText("Please move the beta").waitFor();
+  // Dictation shows recent dictations in its own region, without the meetings sidebar.
+  await page.getByRole("region", { name: "Recent dictations" }).getByText("Please move the beta").waitFor();
   assert.equal(await page.getByRole("complementary", { name: "Meetings" }).count(), 0);
   await shot(page, "desk-dictation");
   // Dictation starts, finishes and cancels from the window, and the cursor stays where the text will go.

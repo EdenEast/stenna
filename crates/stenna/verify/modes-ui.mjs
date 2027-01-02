@@ -132,11 +132,10 @@ try {
   /* ---------- the list ---------- */
   const page = await open({ viewport: { width: 1280, height: 1000 } });
   const main = page.getByRole("main");
-  const row = (name) => main.locator(".mode-list > li > button").filter({ has: page.getByText(name, { exact: true }) });
-  assert.match(await row("Everyday").innerText(), /Tidied · semi-formal · lists\s+Parakeet Ultra \+ S1-mini\s+Everywhere else/);
-  assert.match(await row("Chat").innerText(), /Tidied · casual\s+Parakeet Ultra \+ S1-mini\s+Slack$/);
+  const row = (name) => main.locator(".mode-cards > li > button").filter({ has: page.getByText(name, { exact: true }) });
+  assert.match(await row("Everyday").innerText(), /Everyday\s+Everywhere else\s+Tidied · semi-formal · lists\s+On-device/);
+  assert.match(await row("Chat").innerText(), /Chat\s+Slack\s+Tidied · casual\s+On-device/);
   assert.equal((await calls(page, "harnesses")).length, 0);
-  assert.equal(await main.getByText("send the text away").count(), 0);
   await shot(page, "list");
 
   /* ---------- a new mode, and an app that moves to it ---------- */
@@ -150,6 +149,7 @@ try {
     language: { runsOn: "device", model: "s1-mini", thinking: null },
   } });
   assert.ok(await focused(main.getByRole("button", { name: "Dictation", exact: true })), "Focus follows to the new screen");
+  await main.getByRole("tab", { name: /^Apps/ }).click();
   await main.getByText("With no apps, you pick this mode").waitFor();
   const app = main.getByRole("combobox", { name: "Application name" });
   await app.fill("slack");
@@ -161,6 +161,7 @@ try {
   await main.getByRole("list", { name: "Apps that use this mode" }).getByText("Slack").waitFor();
 
   /* ---------- style ---------- */
+  await main.getByRole("tab", { name: "Cleanup", exact: true }).click();
   await main.getByRole("button", { name: "Formal", exact: true }).click();
   assert.equal((await lastChange(page)).mode.style.styling, "formal");
   await main.getByRole("switch", { name: "Make lists" }).click();
@@ -169,6 +170,7 @@ try {
 
   /* ---------- models ---------- */
   // The same two buttons as New meeting. A mode with no voice model of its own shows the meetings' one.
+  await main.getByRole("tab", { name: "Models", exact: true }).click();
   await main.getByRole("button", { name: "Voice model: Parakeet Ultra" }).click();
   const voices = main.getByRole("list", { name: "Voice models" }).getByRole("button");
   assert.deepEqual((await voices.allInnerTexts()).map((text) => text.split("\n")[0]),
@@ -180,7 +182,9 @@ try {
   const picker = main.getByRole("group", { name: "Choose a language model" });
   await language.click();
   await picker.getByRole("button", { name: "Spokenly Cleanup 1" }).click();
+  await main.getByRole("tab", { name: "Cleanup", exact: true }).click();
   assert.ok(await main.getByRole("switch", { name: "Write as an email" }).isDisabled(), "Cleanup 1 does not lay out emails");
+  await main.getByRole("tab", { name: "Models", exact: true }).click();
   await language.click();
   await picker.getByRole("button", { name: "Claude", exact: true }).click();
   const search = picker.getByRole("textbox", { name: "Search models" });
@@ -214,14 +218,17 @@ try {
   await language.click();
   await picker.getByRole("button", { name: "This device" }).click();
   await picker.getByRole("button", { name: "S1-mini" }).click();
+  await main.getByRole("tab", { name: "Cleanup", exact: true }).click();
   await main.getByRole("button", { name: "My instructions" }).click();
   // S1-mini only tidies, so a model that can do it takes over, and says what it needs.
   await main.getByText("S1-mini can only tidy, so this mode now uses Qwen 3.5 2B.").waitFor();
+  await main.getByRole("tab", { name: "Models", exact: true }).click();
   await main.getByRole("button", { name: "Download 484 MB" }).click();
   assert.deepEqual(await calls(page, "downloadModels"), [["qwen2b"]]);
   await language.click();
   assert.ok(await picker.getByRole("button", { name: /S1-mini/ }).isDisabled(), "Cannot pick a model that only tidies");
   await language.click();
+  await main.getByRole("tab", { name: "Cleanup", exact: true }).click();
   const instructions = main.getByRole("textbox", { name: "Instructions" });
   await instructions.fill("Turn it into one to-do.");
   await instructions.blur();
@@ -254,8 +261,10 @@ try {
   // A change made elsewhere, as in the setup guide, shows and is not undone.
   await name.fill("Daily");
   await page.evaluate(() => window.modesTest.everyday({ voice: "cohere-v2" }));
+  await main.getByRole("tab", { name: "Models", exact: true }).click();
   await main.getByRole("button", { name: "Voice model: Cohere Transcribe 2" }).waitFor();
   assert.equal(await name.inputValue(), "Daily", "Typing is kept");
+  await main.getByRole("tab", { name: "Cleanup", exact: true }).click();
   await main.getByRole("button", { name: "Casual", exact: true }).click();
   const { mode: merged } = await lastChange(page);
   assert.deepEqual([merged.name, merged.voice, merged.style.styling], ["Daily", "cohere-v2", "casual"]);
@@ -263,8 +272,9 @@ try {
   await main.getByRole("button", { name: "Dictation", exact: true }).click();
 
   /* ---------- command mode ---------- */
-  // Picked on the Dictation page with the same buttons, and turned off from the picker.
+  // Picked on the Dictation page in the collapsible bar, and turned off from the picker.
   const command = main.getByRole("region", { name: "Command mode" });
+  await command.getByRole("button", { name: /^Command mode/ }).click();
   await command.getByRole("button", { name: "Language model: Off" }).click();
   await command.getByRole("button", { name: "Claude", exact: true }).click();
   await command.getByRole("button", { name: /Claude Haiku 5\.5/ }).click();
@@ -274,9 +284,11 @@ try {
   assert.deepEqual(await lastChange(page), { kind: "commandModel", language: null });
 
   /* ---------- recent dictations ---------- */
-  const recents = page.getByRole("complementary", { name: "Recent dictations" });
+  const recents = main.getByRole("region", { name: "Recent dictations" });
+  await recents.getByRole("button", { name: /^Recent \(/ }).click();
   await recents.getByText("Slack · Chat").waitFor();
   await recents.getByText("The language model did not write it: Claude took too long").waitFor();
+  await recents.getByRole("button", { name: "Rewrite" }).first().click();
   const again = recents.getByRole("combobox");
   // The choices say who would read the words, and choosing one sends nothing.
   const claude = { runsOn: "claude", model: "claude-haiku-5-5", thinking: "low" };
@@ -292,7 +304,7 @@ try {
   await recents.getByRole("button", { name: "Write", exact: true }).click();
   assert.deepEqual(await calls(page, "writeAgain"), [[2, 0]]);
   await recents.getByText("Writing as Everyday…").waitFor();
-  assert.ok(await again.last().isDisabled(), "One at a time");
+  assert.ok(await recents.getByRole("button", { name: "Rewrite" }).last().isDisabled(), "One at a time");
   await page.evaluate(() => window.modesTest.patch({ dictations: window.modesTest.overview().dictations.map((d) => ({ ...d, again: d.id === 2 ? { kind: "copied" } : null })) }));
   await recents.getByText("Copied. Paste it where you want it.").waitFor();
   await page.evaluate(() => window.modesTest.patch({ dictations: window.modesTest.overview().dictations.map((d) => ({ ...d, again: d.id === 2 ? { kind: "notCopied" } : null })) }));
@@ -473,10 +485,13 @@ try {
     await small.getByRole("tab", { name: "Dictation", exact: true }).click();
     await small.getByRole("heading", { name: "Modes", exact: true }).waitFor();
     await fits(small);
-    const tops = await small.locator(".mode-list > li").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect()).map(({ left, top }) => [left, top]));
-    assert.ok(tops[0][0] === tops[1][0] && tops[0][1] < tops[1][1], `${label}: modes are listed downwards`);
+    const tops = await small.locator(".mode-cards > li").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect()).map(({ left, top }) => [left, top]));
+    if (width <= 680) {
+      assert.ok(tops[0][0] === tops[1][0] && tops[0][1] < tops[1][1], `${label}: modes stack downwards`);
+    }
     await shot(small, `${label}-list`);
     await small.getByRole("main").getByRole("button", { name: /^Chat/ }).click();
+    await small.getByRole("tab", { name: "Models", exact: true }).click();
     await small.getByRole("button", { name: /^Language model:/ }).click();
     await small.getByRole("button", { name: /^Gemini/ }).click();
     await small.getByRole("button", { name: "Sign in to Gemini" }).waitFor();
