@@ -25,7 +25,7 @@ The text is pasted only into the window you started in. If you switched windows,
 
 - `Ctrl+Alt+V` pastes your last dictation again, wherever you are now. On a Mac it is `⌃⌥V`.
 - The tray menu can copy it.
-- The **Dictation** screen lists your last 10 dictations, with **Copy** and **Write again as…**. They are kept in memory only, and are gone when Stenna quits.
+- The **Dictation** screen lists your last 10 dictations directly on the page under **Recent dictations**, with **Copy** and **Rewrite**. They are kept in memory only, and are gone when Stenna quits.
 
 ## Modes
 

@@ -61,7 +61,7 @@ try {
   await shot(desk, "meeting-light");
 
   await mode(desk, "Dictation");
-  await desk.getByRole("complementary", { name: "Recent dictations" }).waitFor();
+  await desk.getByRole("region", { name: "Recent dictations" }).waitFor();
   await shot(desk, "dictation");
 
   await mode(desk, "Calendar");

@@ -289,9 +289,14 @@ The People area shows every meeting where a speaker was given a name. Names matc
 
 ### Dictation modes
 
-- The list and the editor are on the Dictation page, not in Settings. Settings keeps what all modes share.
-- The editor has no Save button. Each choice is saved at once, and typing when it pauses.
-- The editor shows no example of the result, because a model's words cannot be promised. **Write again as…** tries a mode on something the user really said.
+- The Dictation page uses a single calm reading column without a permanent sidebar.
+- Every section heading (**Practise here**, **Modes**, **Command mode**, and **Recent dictations**) is collapsible.
+- The hero opens with the shortcut, **Start dictation**, and on-device/cloud trust pills.
+- Modes appear as spacious two-column cards (one column on narrow windows), each showing name, where it runs, a one-line summary, and an On-device or Cloud indicator.
+- The mode editor splits controls into three tabs (**Cleanup**, **Apps**, **Models**) with no Save button. Each choice is saved at once, and typing when it pauses.
+- Command mode sits under its own collapsible heading (collapsed by default with its current status), expanding inline to pick a language model.
+- Recent dictations are listed directly on the Dictation page (open by default) with **Copy**, **Clear**, and an on-demand **Rewrite** picker per item.
+- The editor shows no example of the result, because a model's words cannot be promised. **Rewrite** tries a mode on something the user really said.
 - One picker chooses what runs a language model, on the left, and the model, on the right. A provider that is not ready stays in the list, with the reason and the way to fix it.
 
 ## Copy
