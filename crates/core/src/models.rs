@@ -22,9 +22,14 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+/// How long a download waits for a connection, or for more data, before it
+/// fails. It starts again whenever data arrives, so a slow download goes on.
+const STALLED_AFTER: Duration = Duration::from_secs(30);
 
 /// One model file to download.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -677,10 +682,12 @@ impl Progress {
 
 #[derive(Debug)]
 pub enum DownloadError {
+    /// The server could not be reached, refused, or stopped answering.
     Http {
         file: &'static str,
-        error: String,
+        error: ureq::Error,
     },
+    /// The file could not be saved.
     Io {
         file: &'static str,
         error: io::Error,
@@ -690,6 +697,50 @@ pub enum DownloadError {
         file: &'static str,
     },
     Cancelled,
+}
+
+impl DownloadError {
+    /// What went wrong, in plain words for the app. `Display` has the
+    /// details, for the log and the command line.
+    pub fn reason(&self) -> String {
+        match self {
+            Self::Http { error, .. } => http_reason(error),
+            Self::Io { error, .. } => match error.kind() {
+                io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
+                    "There is not enough free disk space.".into()
+                }
+                io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+                    "Stenna is not allowed to save files in its models folder.".into()
+                }
+                _ => format!("The file could not be saved: {error}."),
+            },
+            Self::Corrupt { .. } => "The file arrived damaged, so Stenna deleted it.".into(),
+            Self::Cancelled => "The download was cancelled.".into(),
+        }
+    }
+}
+
+fn http_reason(error: &ureq::Error) -> String {
+    const INSECURE: &str = "Stenna could not make a secure connection. \
+        Check this device's date and time, and any proxy or firewall.";
+    match error {
+        ureq::Error::StatusCode(429 | 500..=599) => {
+            "The download server is busy or not working. Try again later.".into()
+        }
+        ureq::Error::StatusCode(code) => {
+            format!("The download server refused the request (error {code}).")
+        }
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => INSECURE.into(),
+        // How a failed TLS handshake arrives: rustls wraps it.
+        ureq::Error::Io(error) if error.kind() == io::ErrorKind::InvalidData => INSECURE.into(),
+        ureq::Error::Io(_)
+        | ureq::Error::Timeout(_)
+        | ureq::Error::HostNotFound
+        | ureq::Error::ConnectionFailed => {
+            "The connection to the download server failed. Check your internet connection.".into()
+        }
+        _ => format!("The download server did not answer as expected: {error}."),
+    }
 }
 
 impl fmt::Display for DownloadError {
@@ -729,8 +780,9 @@ pub fn download(
         total: files.iter().map(|file| file.size).sum(),
     };
     progress(state);
+    let agent = agent(STALLED_AFTER);
     for file in files {
-        download_one(models, &file, cancel, &mut |delta| {
+        download_one(&agent, models, &file, cancel, &mut |delta| {
             state.done = state.done.saturating_add_signed(delta);
             progress(state);
         })?;
@@ -738,7 +790,18 @@ pub fn download(
     Ok(())
 }
 
+/// An HTTP client that gives up on a server silent for `stalled_after`.
+fn agent(stalled_after: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_resolve(Some(stalled_after))
+        .timeout_connect(Some(stalled_after))
+        .timeout_per_read(Some(stalled_after))
+        .build()
+        .new_agent()
+}
+
 fn download_one(
+    agent: &ureq::Agent,
     models: &Path,
     file: &ModelFile,
     cancel: &AtomicBool,
@@ -758,7 +821,7 @@ fn download_one(
     }
     advance(signed(have));
     if have < file.size {
-        fetch(file, &part, have, cancel, advance)?;
+        fetch(agent, file, &part, have, cancel, advance)?;
     }
     let digest = sha256_file(&part).map_err(io_error)?;
     let size = fs::metadata(&part).map_err(io_error)?.len();
@@ -771,21 +834,32 @@ fn download_one(
 
 /// Appends the rest of the file to `part`, from byte `have`.
 fn fetch(
+    agent: &ureq::Agent,
     file: &ModelFile,
     part: &Path,
     have: u64,
     cancel: &AtomicBool,
     advance: &mut dyn FnMut(i64),
 ) -> Result<(), DownloadError> {
-    let http_error = |error: ureq::Error| DownloadError::Http {
-        file: file.path,
-        error: error.to_string(),
+    // Cancelling while the server is silent is noticed only once the wait ends.
+    let http_error = |error: ureq::Error| {
+        if cancel.load(Ordering::Relaxed) {
+            DownloadError::Cancelled
+        } else {
+            DownloadError::Http {
+                file: file.path,
+                error,
+            }
+        }
     };
     let io_error = |error| DownloadError::Io {
         file: file.path,
         error,
     };
-    let mut request = ureq::get(file.url);
+    if cancel.load(Ordering::Relaxed) {
+        return Err(DownloadError::Cancelled);
+    }
+    let mut request = agent.get(file.url);
     if have > 0 {
         request = request.header("Range", format!("bytes={have}-"));
     }
@@ -814,7 +888,9 @@ fn fetch(
         if cancel.load(Ordering::Relaxed) {
             return Err(DownloadError::Cancelled);
         }
-        let read = body.read(&mut buffer).map_err(io_error)?;
+        let read = body
+            .read(&mut buffer)
+            .map_err(|error| http_error(error.into()))?;
         if read == 0 {
             break;
         }
@@ -845,4 +921,85 @@ fn sha256_file(path: &Path) -> io::Result<String> {
         let _ = write!(hex, "{byte:02x}");
     }
     Ok(hex)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+    use std::thread;
+
+    use super::*;
+
+    const LIMIT: Duration = Duration::from_secs(1);
+
+    /// Downloads 8 bytes from a server that sends `sent` of them, one every
+    /// 200 ms, then goes silent with the connection open.
+    fn download_from_slow_server(sent: usize, cancel: bool) -> Result<(), DownloadError> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 4096]).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n")
+                .unwrap();
+            for _ in 0..sent {
+                thread::sleep(Duration::from_millis(200));
+                stream.write_all(b"a").unwrap();
+            }
+            // Holds the connection open until the client hangs up.
+            let _ = io::copy(&mut stream, &mut io::sink());
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let file = ModelFile {
+            path: "model.bin",
+            size: 8,
+            sha256: "1f3ce40415a2081fa3eee75fc39fff8e56c22270d1a978a7249b592dcebd20b4",
+            url: url.leak(),
+            credit: "test",
+        };
+        let stop = AtomicBool::new(false);
+        let result = thread::scope(|scope| {
+            if cancel {
+                scope.spawn(|| {
+                    thread::sleep(LIMIT / 2);
+                    stop.store(true, Ordering::Relaxed);
+                });
+            }
+            download_one(&agent(LIMIT), dir.path(), &file, &stop, &mut |_| {})
+        });
+        server.join().unwrap();
+        result
+    }
+
+    #[test]
+    fn a_download_that_stalls_fails() {
+        let error = download_from_slow_server(2, false).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                DownloadError::Http {
+                    error: ureq::Error::Timeout(_),
+                    ..
+                }
+            ),
+            "{error}"
+        );
+        assert!(error.reason().contains("internet connection"));
+    }
+
+    #[test]
+    fn cancelling_a_stalled_download_is_not_a_failure() {
+        let result = download_from_slow_server(0, true);
+        assert!(
+            matches!(result, Err(DownloadError::Cancelled)),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn a_slow_download_outlasts_the_limit() {
+        // 1.6 seconds in all, longer than the limit.
+        download_from_slow_server(8, false).unwrap();
+    }
 }

@@ -1992,10 +1992,13 @@ impl EngineThread {
             let _ = events.send(match result {
                 Ok(()) => Event::ModelsReady(pack),
                 Err(models::DownloadError::Cancelled) => Event::DownloadCancelled(pack),
-                Err(error) => Event::Error(EngineError::Download {
-                    pack,
-                    why: error.to_string(),
-                }),
+                Err(error) => {
+                    log::warn!("{error}");
+                    Event::Error(EngineError::Download {
+                        pack,
+                        why: error.reason(),
+                    })
+                }
             });
         })?;
         self.download = Some(Download {

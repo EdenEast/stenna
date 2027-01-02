@@ -81,9 +81,11 @@ export const api = {
   /** Leaves the meeting being listened to. */
   stopPlayback: () => invoke<void>("stop_playback"),
 
-  /** Downloads what this speech or cleanup model still needs. One download runs at a time. */
-  downloadModels: (pack: Pack) => invoke<void>("download_models", { pack }),
+  /** Downloads what these speech or cleanup models still need, one after another. */
+  downloadModels: (...packs: Pack[]) => invoke<void>("download_models", { packs }),
   cancelModelDownload: () => invoke<void>("cancel_model_download"),
+  /** Forgets the download that failed. */
+  dismissFailedDownload: () => invoke<void>("dismiss_failed_download"),
   /** Not the speech model in use, nor one a dictation mode uses; ask the user first. */
   deleteModels: (pack: Pack) => invoke<void>("delete_models", { pack }),
   chooseImport: () => invoke<void>("choose_import"),
@@ -139,6 +141,8 @@ export const api = {
   applySettingsImport: (options: SettingsImportOptions) => invoke<SettingsImportResult>("apply_settings_import", { options }),
   /** Discards a staged settings export file when the user cancels. */
   cancelSettingsImport: (token: number) => invoke<void>("cancel_settings_import", { token }),
+  /** Opens the setup guide in place of the app. */
+  openWelcome: () => invoke<void>("open_welcome"),
   dismissWelcome: () => invoke<void>("dismiss_welcome"),
   chooseExportFolder: () => invoke<void>("choose_export_folder"),
   chooseCalendarFile: () => invoke<void>("choose_calendar_file"),

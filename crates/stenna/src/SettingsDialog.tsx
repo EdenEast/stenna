@@ -520,7 +520,6 @@ function ModelsPage({ settings, models, run, openTab, openMeeting, openModes }: 
   const [open, setOpen] = useState<Pack>();
   const [deleting, setDeleting] = useState<ModelFile>();
   const [notice, setNotice] = useState<string>();
-  const [dismissed, setDismissed] = useState<Overview["models"]["failed"]>(null);
   // The running download's Cancel, which may be scrolled away.
   const [cancel, setCancel] = useState<HTMLButtonElement | null>(null);
   const cancelHidden = useOutOfView(cancel);
@@ -542,7 +541,7 @@ function ModelsPage({ settings, models, run, openTab, openMeeting, openModes }: 
   const total = (files: readonly ModelFile[]) => fileSize(files.reduce((sum, { size }) => sum + size, 0));
   const lists: Record<ModelList, readonly ModelFile[]> = { Voice: voice, Language: language };
   const job = models.download;
-  const failed = models.failed !== dismissed ? models.failed : null;
+  const { failed } = models;
   const nameOf = (id: Pack) => all.find((model) => model.id === id)?.name ?? id;
   const typed = query.trim().toLowerCase();
   const matches = (model: ModelFile) => typed === "" || [model.name, model.languages, ...model.tags].join(" ").toLowerCase().includes(typed);
@@ -606,7 +605,7 @@ function ModelsPage({ settings, models, run, openTab, openMeeting, openModes }: 
             <span>{fileSize(mine.done)} of {fileSize(mine.total)} · {percent(mine.done / Math.max(1, mine.total))}</span>
           </div>
         )}
-        {problem && <p className="model-problem" role="alert">The download failed: {problem}</p>}
+        {problem && <p className="model-problem" role="alert">The download failed. {problem}</p>}
         {expanded && (
           <div className="model-details" id={`model-${model.id}`}>
             <p>{model.brief}</p>
@@ -679,7 +678,7 @@ function ModelsPage({ settings, models, run, openTab, openMeeting, openModes }: 
         <div className="models-status failure" role="alert">
           <span>{nameOf(failed.pack)} did not download.</span>
           <button type="button" className="link-btn" onClick={() => run(api.downloadModels(failed.pack))}>Retry</button>
-          <button type="button" className="link-btn" onClick={() => setDismissed(failed)}>Dismiss</button>
+          <button type="button" className="link-btn" onClick={() => run(api.dismissFailedDownload())}>Dismiss</button>
         </div>
       )}
       {job === null && failed === null && notice !== undefined && <div className="models-status" role="status">{notice}</div>}

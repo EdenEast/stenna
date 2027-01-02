@@ -41,6 +41,10 @@ pub use words::{HeardPreview, WordKind, WordRule};
 #[cfg_attr(test, derive(TS))]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, ts(export, export_to = "../../src/bindings.ts"))]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a separate fact about the app"
+)]
 pub struct Overview {
     /// Grows with every overview.
     pub seq: u32,
@@ -78,6 +82,8 @@ pub struct Overview {
     pub dictating: Option<LiveDictation>,
     /// Show the first-run setup guide.
     pub show_welcome: bool,
+    /// Setup was never finished or skipped.
+    pub first_setup: bool,
     /// Setup guide is open in non-destructive preview mode (`--welcome-preview`).
     pub welcome_preview: bool,
     pub update: Update,
@@ -406,14 +412,10 @@ impl Models {
                 .copied()
                 .map(Pack::from)
                 .collect(),
-            failed: state
-                .models
-                .failed
-                .as_ref()
-                .map(|(pack, error)| ModelFailure {
-                    pack: (*pack).into(),
-                    error: error.clone(),
-                }),
+            failed: state.models.failed.as_ref().map(|failed| ModelFailure {
+                pack: failed.pack.into(),
+                error: failed.error.clone(),
+            }),
         }
     }
 }
@@ -1557,6 +1559,7 @@ impl Overview {
             dictations: state.dictation.recent.iter().cloned().collect(),
             dictating: state.dictation.live(),
             show_welcome: state.show_welcome(),
+            first_setup: !state.settings().setup_completed,
             welcome_preview: state.welcome_preview(),
             update: Update {
                 version: updates::VERSION.to_owned(),

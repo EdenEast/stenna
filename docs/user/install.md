@@ -152,13 +152,23 @@ See [Android](https://github.com/EdenEast/stenna/blob/main/docs/dev/development.
 
 ## First run
 
-Stenna opens a short setup guide. It helps you choose a voice model and check your microphone. On a computer, you can also try dictation.
+Stenna opens a short setup guide before the app itself. On a computer, the guide has its own window. It takes you through these steps:
 
-1. Choose **Download & open Stenna** at the end. On a computer you can also choose **Download now** while you try dictation. The default speech setup is about 850 MB.
+- **Welcome:** what Stenna does.
+- **Appearance:** light, dark, or the same as your system.
+- **Audio & hotkeys:** your microphone, the system audio to record, and the keys that start a meeting and dictation. A phone has only the microphone.
+- **Voice model:** what turns speech into text. **More models** adds the rest to the list. See [Models](models.md).
+- **Language model:** what tidies your dictation. S1-mini is chosen for you. Choose **No language model** to paste your words as you said them. A phone does not have this step.
+- **Overview:** your choices, and how much there is to download.
+
+1. Choose **Download & open Stenna** at the end. The default models are about 1.3 GB on a computer. On a phone they are about 850 MB.
 2. Each file is checked against a pinned checksum. An interrupted download picks up where it stopped.
-3. On a computer, choose the output to record in **Settings → Recording**.
+
+If you close the guide on a computer without finishing or skipping it, Stenna quits. The guide opens again the next time you start Stenna.
 
 You can also choose **Skip setup**, and download models later in **Settings → Models**. Stenna cannot record until they are downloaded. If the models are still missing the next time Stenna starts, it downloads the default speech model on its own.
+
+To see the guide again, choose **Run setup guide** in **Settings → Appearance**.
 
 Stenna downloads models, and checks for a new version of itself once a day. It downloads nothing else unless you ask.
 

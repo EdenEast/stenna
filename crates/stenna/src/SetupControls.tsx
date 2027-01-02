@@ -233,7 +233,7 @@ export function ShortcutControl({ which, name, setting, mode, canConfigure, conf
   if (mode === "external") {
     return (
       <small style={{ maxWidth: 280 }}>
-        Wayland gives shortcuts to your desktop. Bind a key there to <code>stenna {command}</code>, such as {setting.defaultKeys}.
+        Bind a key to <code>stenna {command}</code> in your desktop’s settings, such as {setting.defaultKeys}.
       </small>
     );
   }
@@ -256,8 +256,8 @@ export function ShortcutControl({ which, name, setting, mode, canConfigure, conf
   return (
     <div>
       <div className="field-ctl">
-        {capturing ? <span className="setting-value">Press new shortcut… (Esc to cancel)</span> : <kbd>{keyLabel(setting.keys)}</kbd>}
-        <button type="button" className="btn" aria-label={`${capturing ? "Cancel" : "Change"} ${name} shortcut`}
+        {capturing ? <span className="setting-value">Press new keys… (Esc to cancel)</span> : <kbd>{keyLabel(setting.keys)}</kbd>}
+        <button type="button" className="btn" aria-label={`${capturing ? "Cancel" : "Change"} ${name} keys`}
           onClick={() => {
             capturePending = !capturing;
             run(api.captureShortcut(capturing ? null : which));
@@ -294,7 +294,7 @@ export function PortalShortcutControl({ name, setting, portalId, canConfigure, c
             ? <span className="setting-value">Not set</span>
             : <code>app.stenna.Stenna:{portalId}</code>}
         {canConfigure && (
-          <button type="button" className="btn" aria-label={`Change ${name} shortcut`} onClick={configure}>
+          <button type="button" className="btn" aria-label={`Change ${name} keys`} onClick={configure}>
             Change
           </button>
         )}

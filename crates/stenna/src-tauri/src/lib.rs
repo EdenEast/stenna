@@ -13,6 +13,8 @@
 //!   window, the [`overlay`], says what is happening.
 //! - An installed copy updates itself from GitHub Releases ([`updates`]).
 //!
+//! The setup guide has a window of its own, which comes before the main one.
+//!
 //! Closing the window hides it by default, or destroys its `WebView` when
 //! `release_window_memory` is enabled so tray-only mode drops the browser
 //! helper processes (#21). Quit from the tray ends the app and waits for the
@@ -106,7 +108,13 @@ pub fn run() {
     #[cfg(desktop)]
     if test_folder.is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            if let Some(shell) = app.try_state::<Shell>() {
+            let app = app.clone();
+            // Windows calls this inside a window message, where making a
+            // window can hang.
+            std::thread::spawn(move || {
+                let Some(shell) = app.try_state::<Shell>() else {
+                    return;
+                };
                 match args.get(1).map(String::as_str) {
                     Some("toggle") => shell.toggle_recording(),
                     Some("pause") => shell.toggle_pause(),
@@ -121,7 +129,7 @@ pub fn run() {
                     Some("--welcome-preview") => shell.open_welcome(WelcomeLaunch::Preview),
                     _ => shell.show_window(),
                 }
-            }
+            });
         }));
     }
     #[cfg(desktop)]
@@ -175,6 +183,7 @@ pub fn run() {
             commands::delete_meeting,
             commands::download_models,
             commands::cancel_model_download,
+            commands::dismiss_failed_download,
             commands::delete_models,
             commands::choose_import,
             commands::cancel_import,
@@ -203,6 +212,7 @@ pub fn run() {
             commands::pick_settings_import,
             commands::apply_settings_import,
             commands::cancel_settings_import,
+            commands::open_welcome,
             commands::dismiss_welcome,
             commands::choose_export_folder,
             commands::choose_calendar_file,
@@ -250,6 +260,14 @@ pub fn run() {
                 if window.label() == overlay::LABEL {
                     return;
                 }
+                if window.label() == shell::WELCOME {
+                    api.prevent_close();
+                    // Windows can deadlock on a window made inside an event
+                    // handler, and this may open the main one.
+                    let app = window.app_handle().clone();
+                    std::thread::spawn(move || app.state::<Shell>().close_welcome());
+                    return;
+                }
                 if window.label() == "main"
                     && let Some(shell) = window.try_state::<Shell>()
                 {
@@ -280,13 +298,17 @@ pub fn run() {
             WindowEvent::Destroyed => {
                 if window.label() == overlay::LABEL {
                     overlay::on_destroyed();
+                } else if window.label() == shell::WELCOME
+                    && let Some(shell) = window.try_state::<Shell>()
+                {
+                    shell.on_welcome_destroyed();
                 } else if window.label() == "main"
                     && let Some(shell) = window.try_state::<Shell>()
                 {
                     shell.on_main_window_destroyed();
                 }
             }
-            WindowEvent::DragDrop(drag) => {
+            WindowEvent::DragDrop(drag) if window.label() == "main" => {
                 match drag {
                     DragDropEvent::Enter { .. } => drop(window.emit("drag", true)),
                     DragDropEvent::Leave | DragDropEvent::Drop { .. } => {
@@ -372,7 +394,8 @@ fn start(app: &mut App, test_folder: Option<PathBuf>) -> Result<(), Box<dyn Erro
         .clone();
     let mut window = window_config.clone();
     // The page keeps the appearance, and resets it before it first shows.
-    if std::env::args().nth(1).as_deref() == Some("reset-appearance") {
+    let reset_appearance = std::env::args().nth(1).as_deref() == Some("reset-appearance");
+    if reset_appearance {
         window.url = WebviewUrl::App("index.html?reset-appearance".into());
     }
     let shell = Shell::start(
@@ -384,7 +407,17 @@ fn start(app: &mut App, test_folder: Option<PathBuf>) -> Result<(), Box<dyn Erro
     app.manage(shell);
     #[cfg(target_os = "linux")]
     app.state::<Shell>().start_portal_hotkeys();
-    WebviewWindowBuilder::from_config(app.handle(), &window)?.build()?;
+    // The setup guide comes before the app. The main window follows it.
+    #[cfg(desktop)]
+    let guide_first = app.state::<Shell>().read(state::AppState::show_welcome);
+    #[cfg(mobile)]
+    let guide_first = false;
+    if guide_first {
+        #[cfg(desktop)]
+        app.state::<Shell>().build_welcome(reset_appearance)?;
+    } else {
+        WebviewWindowBuilder::from_config(app.handle(), &window)?.build()?;
+    }
     app.state::<Shell>().first_run();
     #[cfg(desktop)]
     updates::start(app.handle());

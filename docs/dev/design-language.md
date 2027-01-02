@@ -267,6 +267,17 @@ The People area shows every meeting where a speaker was given a name. Names matc
 - **Colour speaker names:** On by default. Colours speaker names only (not timestamps, quotes, rules, or body text) in the transcript, note citations, and Speakers panel using `--sp0`–`--sp5`, keeping unknown speakers neutral. Turning it off reverts speaker names to neutral text immediately and persists across restarts and theme changes.
 - Reading typography (font, text size, line spacing, and line width) stays independent under Reading.
 
+### Setup guide
+
+- Six steps in a window of its own: Welcome, Appearance, Audio & hotkeys, Voice model, Language model, Overview. A phone has no Language model step.
+- It asks only what is needed to start. Themes, other keys and everything else are in Settings.
+- On a computer no step scrolls at the window's first size, 860 by 700. Only the full list of voice models does, inside its table. `npm run test:modes` checks it.
+- Keys are called hotkeys here. There are two: start a meeting, and start dictation.
+- Models are in a table, so they can be compared: name and tags, what each is good for, languages and size. Voice model shows five first, and **More models** adds the rest below them. The list then scrolls under its headings.
+- A new install starts with the recommended models chosen, S1-mini included.
+- Overview lists each choice with a **Change** link to its step, then what there is to download.
+- Appearance, audio and hotkeys apply at once. The models apply when the guide ends.
+
 ### Dictation pill
 
 - A dark floating pill near the bottom of the screen, 56px tall and fully rounded, with the state's icon in a tinted circle.

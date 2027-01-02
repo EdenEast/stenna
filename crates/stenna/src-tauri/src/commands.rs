@@ -370,15 +370,21 @@ pub fn delete_meeting(shell: State<'_, Shell>, meeting: u64) {
     shell.send(Command::DeleteMeeting(MeetingId::new(meeting)));
 }
 
-/// Downloads what this pack still needs, queueing behind any active download.
+/// Downloads what these packs still need, queueing behind any active download.
 #[tauri::command(async)]
-pub fn download_models(shell: State<'_, Shell>, pack: Pack) {
-    shell.download_models(pack.into());
+pub fn download_models(shell: State<'_, Shell>, packs: Vec<Pack>) {
+    shell.download_models(packs.into_iter().map(Into::into).collect());
 }
 
 #[tauri::command(async)]
 pub fn cancel_model_download(shell: State<'_, Shell>) {
     shell.cancel_model_download();
+}
+
+/// Forgets the download that failed.
+#[tauri::command(async)]
+pub fn dismiss_failed_download(shell: State<'_, Shell>) {
+    shell.change(crate::state::AppState::dismiss_failed_download);
 }
 
 /// The window asks the user first.
@@ -763,6 +769,12 @@ pub fn apply_settings_import(
 #[tauri::command(async)]
 pub fn cancel_settings_import(shell: State<'_, Shell>, token: u64) {
     shell.cancel_settings_import(token);
+}
+
+/// Opens the setup guide from Settings.
+#[tauri::command(async)]
+pub fn open_welcome(shell: State<'_, Shell>) {
+    shell.open_welcome(crate::state::WelcomeLaunch::Force);
 }
 
 /// Closes a forced or preview welcome launch without writing `settings.json`.

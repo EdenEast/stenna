@@ -41,9 +41,21 @@ pub struct ModelState {
     pub queued: Vec<Pack>,
     /// Speech model to activate automatically once its download finishes.
     pub pending_speech_switch: Option<SpeechModel>,
-    /// The last download that failed, and why, until that pack downloads
-    /// again.
-    pub failed: Option<(Pack, String)>,
+    /// The last download that failed, until that pack downloads again or the
+    /// user dismisses it.
+    pub failed: Option<FailedDownload>,
+}
+
+/// A download that failed, and what a retry picks up again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FailedDownload {
+    pub pack: Pack,
+    pub error: String,
+    /// The packs that were waiting behind it.
+    queued: Vec<Pack>,
+    /// The speech model to switch to once downloaded, unless the user has
+    /// chosen one since.
+    switch: Option<SpeechModel>,
 }
 
 /// The recording in progress.
@@ -369,6 +381,16 @@ impl AppState {
         self.welcome_launch == WelcomeLaunch::Preview
     }
 
+    /// Whether closing the setup guide's window quits Stenna. Setup was never
+    /// finished or skipped, so the guide comes back at the next start. It does
+    /// not end a recording.
+    pub fn closing_welcome_quits(&self) -> bool {
+        !self.welcome_preview()
+            && !self.settings().setup_completed
+            && !self.is_starting()
+            && !self.is_recording()
+    }
+
     /// Requests a model download, queueing it if another download is active.
     /// Returns `Some(pack)` when the engine should start downloading it now.
     pub fn request_download(&mut self, pack: Pack) -> Option<Pack> {
@@ -389,8 +411,15 @@ impl AppState {
             return None;
         }
         self.models.queued.retain(|queued| *queued != pack);
-        if self.models.failed.as_ref().is_some_and(|(m, _)| *m == pack) {
-            self.models.failed = None;
+        if let Some(failed) = self.take_failed_download(pack) {
+            for waiting in failed.queued {
+                if !self.models.queued.contains(&waiting) {
+                    self.models.queued.push(waiting);
+                }
+            }
+            if self.models.pending_speech_switch.is_none() {
+                self.models.pending_speech_switch = failed.switch;
+            }
         }
         // Mark the slot active right away so a second immediate request queues
         // behind this one instead of racing the engine's first progress event.
@@ -402,6 +431,33 @@ impl AppState {
             },
         ));
         Some(pack)
+    }
+
+    /// Requests several downloads at once, so that the first failing keeps the
+    /// rest for its retry. Returns the one to start now, if any.
+    pub fn request_downloads(&mut self, packs: Vec<Pack>) -> Option<Pack> {
+        packs
+            .into_iter()
+            .filter_map(|pack| self.request_download(pack))
+            .last()
+    }
+
+    /// Takes the failed download if it was for `pack`.
+    fn take_failed_download(&mut self, pack: Pack) -> Option<FailedDownload> {
+        self.models.failed.take_if(|failed| failed.pack == pack)
+    }
+
+    /// The user has chosen a speech model since a download failed, so its
+    /// retry must not switch.
+    fn forget_failed_switch(&mut self) {
+        if let Some(failed) = &mut self.models.failed {
+            failed.switch = None;
+        }
+    }
+
+    /// Forgets the failed download, and what a retry would have picked up.
+    pub fn dismiss_failed_download(&mut self) {
+        self.models.failed = None;
     }
 
     /// Drops any queued follow-up downloads (for example when the user cancels).
@@ -737,13 +793,11 @@ impl AppState {
             }
             Event::ModelDownload { pack, progress } => {
                 self.models.download = Some((*pack, *progress));
-                if self.models.failed.as_ref().is_some_and(|(m, _)| m == pack) {
-                    self.models.failed = None;
-                }
+                self.take_failed_download(*pack);
             }
             Event::ModelsReady(pack) => {
                 self.models.download = None;
-                self.models.failed = None;
+                self.take_failed_download(*pack);
                 if !self.models.installed.contains(pack) {
                     self.models.installed.push(*pack);
                 }
@@ -793,9 +847,12 @@ impl AppState {
             }
             Event::Error(EngineError::Download { pack, why }) => {
                 self.models.download = None;
-                self.models.queued.clear();
-                self.models.pending_speech_switch = None;
-                self.models.failed = Some((*pack, why.clone()));
+                self.models.failed = Some(FailedDownload {
+                    pack: *pack,
+                    error: why.clone(),
+                    queued: std::mem::take(&mut self.models.queued),
+                    switch: self.models.pending_speech_switch.take(),
+                });
                 reaction.show_window = true;
             }
             Event::StartFailed(error) | Event::Error(error) => {
@@ -1142,6 +1199,9 @@ impl AppState {
             }
             _ => None,
         };
+        if let Change::Page(SettingChange::SpeechModel { .. }) = change {
+            self.forget_failed_switch();
+        }
         if let Change::Page(SettingChange::SetupCompleted { done: true }) = change {
             // Even if it cannot be saved, the guide must let the user go.
             self.welcome_launch = WelcomeLaunch::Auto;
@@ -1190,6 +1250,9 @@ impl AppState {
             &reserved_modes,
             shortcuts,
         )?;
+        if include_settings {
+            self.forget_failed_switch();
+        }
         if imported.modes.replaced {
             self.dictation.kept = crate::modes::Kept::default();
         }
@@ -1581,7 +1644,8 @@ mod tests {
         }));
         assert!(reaction.show_window);
         assert_eq!(state.models.download, None);
-        assert_eq!(state.models.failed, Some((ultra, "offline".into())));
+        let failed = state.models.failed.as_ref().unwrap();
+        assert_eq!((failed.pack, failed.error.as_str()), (ultra, "offline"));
         state.apply(&Event::ModelsReady(ultra));
         assert!(state.models_ready());
         assert_eq!(state.models.failed, None);
@@ -1616,6 +1680,91 @@ mod tests {
         state.apply(&Event::DownloadCancelled(CleanupModel::S1Mini.into()));
         assert_eq!(state.models.download, None);
         assert_eq!(state.models.failed, None);
+    }
+
+    /// Chooses a speech model while another works, queues S1-mini behind it,
+    /// and fails the download.
+    fn failed_switch(state: &mut AppState, speech: SpeechModel) {
+        state.apply_settings(
+            SettingChange::SpeechModel {
+                speech: speech.into(),
+            },
+            None,
+        );
+        state.request_download(speech.into());
+        state.request_download(CleanupModel::S1Mini.into());
+        state.apply(&Event::Error(EngineError::Download {
+            pack: speech.into(),
+            why: "offline".into(),
+        }));
+        assert_eq!(state.models.queued, []);
+        assert_eq!(state.models.pending_speech_switch, None);
+    }
+
+    #[test]
+    fn retrying_a_failed_download_still_switches_and_downloads_the_rest() {
+        let (_dir, mut state) = state(true);
+        let v2 = SpeechModel::ParakeetV2;
+        failed_switch(&mut state, v2);
+
+        assert_eq!(state.request_download(v2.into()), Some(v2.into()));
+        assert_eq!(state.models.failed, None);
+        let reaction = state.apply(&Event::ModelsReady(v2.into()));
+        assert_eq!(reaction.activate_speech, Some(v2));
+        assert_eq!(reaction.next_download, Some(CleanupModel::S1Mini.into()));
+    }
+
+    #[test]
+    fn a_dismissed_failure_does_not_switch_later() {
+        let (_dir, mut state) = state(true);
+        let v2 = SpeechModel::ParakeetV2;
+        failed_switch(&mut state, v2);
+
+        state.dismiss_failed_download();
+        state.request_download(v2.into());
+        let reaction = state.apply(&Event::ModelsReady(v2.into()));
+        assert_eq!(reaction.activate_speech, None);
+        assert_eq!(reaction.next_download, None);
+    }
+
+    #[test]
+    fn a_retry_keeps_a_speech_model_chosen_since_the_failure() {
+        let (_dir, mut state) = state(true);
+        let v2 = SpeechModel::ParakeetV2;
+        let small = SpeechModel::WhisperSmall;
+        failed_switch(&mut state, v2);
+
+        // Another download that works does not hide the failure.
+        state.apply(&Event::ModelsReady(small.into()));
+        assert!(state.models.failed.is_some());
+        state.apply_settings(
+            SettingChange::SpeechModel {
+                speech: small.into(),
+            },
+            None,
+        );
+        state.request_download(v2.into());
+        let reaction = state.apply(&Event::ModelsReady(v2.into()));
+        assert_eq!(reaction.activate_speech, None);
+        assert_eq!(state.settings().speech_model(), small);
+    }
+
+    #[test]
+    fn a_retry_does_not_switch_after_choosing_the_same_model_again() {
+        let (_dir, mut state) = state(true);
+        let v2 = SpeechModel::ParakeetV2;
+        let in_use = state.settings().speech_model();
+        failed_switch(&mut state, v2);
+
+        state.apply_settings(
+            SettingChange::SpeechModel {
+                speech: in_use.into(),
+            },
+            None,
+        );
+        state.request_download(v2.into());
+        let reaction = state.apply(&Event::ModelsReady(v2.into()));
+        assert_eq!(reaction.activate_speech, None);
     }
 
     #[test]
@@ -2226,6 +2375,18 @@ mod tests {
     }
 
     #[test]
+    fn closing_the_guide_quits_only_before_setup_is_done() {
+        let (_dir, mut state) = state(true);
+        assert!(state.closing_welcome_quits());
+        state.welcome_launch = WelcomeLaunch::Preview;
+        assert!(!state.closing_welcome_quits());
+
+        state.apply_settings(SettingChange::SetupCompleted { done: true }, None);
+        state.welcome_launch = WelcomeLaunch::Force;
+        assert!(!state.closing_welcome_quits());
+    }
+
+    #[test]
     fn a_change_that_cannot_be_saved_is_a_problem_and_the_guide_still_closes() {
         let (dir, mut state) = state(true);
         std::fs::create_dir(crate::settings::path(dir.path())).unwrap();
@@ -2335,7 +2496,9 @@ mod tests {
                 )))
         );
 
-        // Re-importing the active speech model cancels the earlier pending switch.
+        // Re-importing the active speech model cancels the earlier pending
+        // switch, and the one a retry would have made.
+        failed_switch(&mut state, SpeechModel::ParakeetV2);
         let revert_model = Settings {
             speech_model: SpeechModel::ParakeetUltra.id().to_owned(),
             ..state.settings().clone()
@@ -2343,6 +2506,8 @@ mod tests {
         state
             .import_settings(&bundle_from(&revert_model), true, None, None)
             .unwrap();
+        assert_eq!(state.models.pending_speech_switch, None);
+        state.request_download(SpeechModel::ParakeetV2.into());
         assert_eq!(state.models.pending_speech_switch, None);
 
         // When no speech model is installed yet, importing a different uninstalled

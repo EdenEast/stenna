@@ -18,8 +18,8 @@ const s1 = { runsOn: 'device', model: 's1-mini', thinking: null };
 const mode = (id, name, more = {}) => ({ id, name, way: 'tidy', style: prose, instructions: '', voice: null, language: s1, ...more });
 const company = { claude: 'anthropic', codex: 'openAi', gemini: 'google' };
 const info = (mode, apps = []) => ({ mode, everyday: mode.id === 0, apps, to: mode.way === 'exact' ? 'thisDevice' : company[mode.language.runsOn] ?? 'thisDevice' });
-const speech = (id, name, installed) => ({ id, name, installed, languages: '25 European languages', about: 'Fast.', credit: '', size: 670000000, usedBy: [] });
-const cleanup = (id, name, installed, followsInstructions) => ({ id, name, installed, followsInstructions, languages: 'English', about: 'Tidies.', credit: '', size: 484000000, usedBy: [] });
+const speech = (id, name, installed) => ({ id, name, installed, languages: '25 European languages', about: 'Fast.', brief: 'Clear speech.', tags: ['Fast'], recommended: id === 'parakeet-ultra', credit: '', size: 670000000, usedBy: [] });
+const cleanup = (id, name, installed, followsInstructions) => ({ id, name, installed, followsInstructions, languages: 'English', about: 'Tidies.', brief: 'Tidies dictation.', tags: [], recommended: id === 's1-mini', credit: '', size: 484000000, usedBy: [] });
 const calls = [];
 let overview = {
   seq: 1, revision: 1, shown: null, meetings: [], tags: [], starting: false, recording: null, processing: [], redoing: [], import: null,
@@ -81,6 +81,7 @@ export const api = new Proxy({
     if (change.kind === 'keepPickedMode') dictation({ keepPicked: change.on });
   },
 
+  dismissFailedDownload: async () => patch({ models: { ...overview.models, failed: null } }),
   writeAgain: async (id, mode) => {
     calls.push(['writeAgain', id, mode]);
     patch({ dictations: overview.dictations.map((d) => d.id === id ? { ...d, again: { kind: 'writing', mode } } : d) });
@@ -322,32 +323,134 @@ try {
   for (const [everyday, act, saved] of [
     // It shows the provider in use, and keeps it unless told otherwise.
     [{ language: claude }, async (guide) => {
-      assert.ok(await guide.getByRole("radio", { name: /Claude Haiku 5\.5 \(Claude\).*Sent to Anthropic/ }).isChecked());
+      assert.ok(await guide.getByRole("radio", { name: /^Claude Haiku 5\.5 \(Claude\)/ }).isChecked());
+      await guide.getByRole("row", { name: /Sent to Anthropic/ }).waitFor();
     }, []],
     [{ language: claude }, (guide) => guide.getByRole("radio", { name: /^S1-mini/ }).check(),
       [["tidy", s1]]],
     // One that was left behind is not used again without saying so.
     [{ language: claude, way: "exact" }, async (guide) => {
-      await guide.getByRole("button", { name: /^Tidy dictation/ }).click();
-      assert.ok(await guide.getByRole("radio", { name: /^S1-mini/ }).isChecked());
+      assert.ok(await guide.getByRole("radio", { name: "No language model" }).isChecked());
+      await guide.getByRole("row", { name: /S1-mini/ }).click();
       assert.equal(await guide.getByRole("radio", { name: /Claude/ }).count(), 0);
     }, [["tidy", s1]]],
   ]) {
     const guided = await newPage({ viewport: { width: 1100, height: 900 } });
-    await guided.route("**/src/api.ts", (route) => route.fulfill({ contentType: "application/javascript", body: mockApi }));
-    await guided.goto(server.resolvedUrls.local[0]);
-    await guided.getByRole("tab", { name: "Dictation", exact: true }).waitFor();
-    await guided.evaluate((more) => { window.modesTest.everyday(more); window.modesTest.patch({ showWelcome: true }); }, everyday);
-    const guide = guided.getByRole("dialog");
-    for (let step = 0; step < 3; step++) await guide.getByRole("button", { name: "Next", exact: true }).click();
+    await guided.route("**/src/api.ts", (route) => route.fulfill({ contentType: "application/javascript", body: `${mockApi}\nwindow.modesTest.everyday(${JSON.stringify(everyday)});` }));
+    // Its window is another view of the same page.
+    await guided.goto(`${server.resolvedUrls.local[0]}?welcome`);
+    const guide = guided.getByRole("main", { name: "Quick setup" });
+    await guide.waitFor();
+    await guide.getByRole("button", { name: "Language model", exact: true }).click();
     await act(guide);
     await shot(guided, `guide-${saved.length === 0 ? "provider" : everyday.way ?? "tidy"}`);
     await guide.getByRole("button", { name: "Next", exact: true }).click();
+    await guide.getByRole("heading", { name: "Ready to start" }).waitFor();
     await guide.getByRole("button", { name: "Open Stenna", exact: true }).click();
     await guided.waitForFunction(() => window.modesTest.calls.some(([name, change]) => name === "changeSetting" && change.kind === "setupCompleted"));
     const saves = (await calls(guided, "changeSetting")).map(([change]) => change).filter(({ kind }) => kind === "saveMode");
     assert.deepEqual(saves.map(({ mode }) => [mode.way, mode.language]), saved);
     await guided.close();
+  }
+
+  /* ---------- the setup guide on a new install ---------- */
+  for (const shortcuts of ["own", "portal", "external"]) {
+    const fresh = await newPage({ viewport: { width: 860, height: 700 } });
+    const speechIds = ["parakeet-ultra", "parakeet-v3", "parakeet-v2", "orukeet", "cohere-v2", "cohere-v2-nano", "parakeet-110m",
+      "moonshine-base", "whisper-large-v3-turbo", "whisper-large-v3", "whisper-small", "whisper-base"];
+    await fresh.route("**/src/api.ts", (route) => route.fulfill({ contentType: "application/javascript", body: `${mockApi}
+      window.modesTest.everyday({ way: 'exact' });
+      window.modesTest.patch({ firstSetup: true, settings: { ...window.modesTest.overview().settings, shortcuts: '${shortcuts}', canConfigureShortcuts: true },
+        models: { ...window.modesTest.overview().models, sharedSize: 110000000, cleanup: window.modesTest.overview().models.cleanup.map((m) => ({ ...m, installed: false })),
+          speech: ${JSON.stringify(speechIds)}.map((id) => ({ ...speech(id, id, false), brief: 'Knows more languages, but can be slow for live speech.' })) } });` }));
+    await fresh.goto(`${server.resolvedUrls.local[0]}?welcome`);
+    const guide = fresh.getByRole("main", { name: "Quick setup" });
+    const noScroll = async (step) => assert.ok(await fresh.locator(".welcome-body").evaluate((el) => el.scrollHeight <= el.clientHeight), `${step} needs no scrolling (${shortcuts})`);
+    await guide.waitFor();
+    for (const step of ["Welcome", "Appearance", "Audio & hotkeys", "Voice model", "Language model", "Overview"]) {
+      await guide.getByRole("button", { name: step, exact: true }).click();
+      await noScroll(step);
+      // The models are the same however hotkeys work.
+      if (step === "Voice model" && shortcuts === "own") {
+        assert.equal(await guide.getByRole("radio").count(), 5);
+        await guide.getByRole("button", { name: "More models" }).click();
+        const names = await guide.getByRole("radio").evaluateAll((all) => all.map((radio) => radio.labels[0].textContent));
+        assert.deepEqual(names.map((name) => name.split(" ")[0]), ["parakeet-ultra", "cohere-v2", "cohere-v2-nano", "parakeet-110m", "whisper-small",
+          "parakeet-v3", "parakeet-v2", "orukeet", "moonshine-base", "whisper-large-v3-turbo", "whisper-large-v3", "whisper-base"]);
+        assert.equal(await guide.getByRole("button", { name: "More models" }).count(), 0);
+        // Only the list scrolls: the heading and the buttons stay.
+        await noScroll("Voice model with every model");
+        const list = fresh.locator(".model-scroll");
+        assert.ok(await list.evaluate((el) => el.scrollHeight > el.clientHeight), "The list scrolls");
+        assert.ok(await guide.getByRole("radio", { name: /parakeet-v3/ }).evaluate((el) => el === document.activeElement), "Focus goes to the first one added");
+        await shot(fresh, `setup-more-models`);
+        await guide.getByRole("radio", { name: /orukeet/ }).check();
+        // Coming back shows the one chosen.
+        await guide.getByRole("button", { name: "Overview", exact: true }).click();
+        await guide.getByRole("button", { name: step, exact: true }).click();
+        assert.ok(await guide.getByRole("radio", { name: /orukeet/ }).isChecked());
+        assert.ok(await list.evaluate((el) => el.querySelector(":checked").getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom), "The one chosen is in view");
+      }
+      if (step === "Language model") assert.ok(await guide.getByRole("radio", { name: /^S1-mini/ }).isChecked());
+    }
+    // Without the download, dictation is not set to a model that is not there.
+    const download = shortcuts === "own";
+    await guide.getByRole("button", { name: download ? "Download & open Stenna" : "Open without downloading" }).click();
+    await fresh.waitForFunction(() => window.modesTest.calls.some(([name, change]) => name === "changeSetting" && change.kind === "setupCompleted"));
+    const saved = (await calls(fresh, "changeSetting")).map(([change]) => change).filter(({ kind }) => kind === "saveMode");
+    assert.deepEqual(saved.map(({ mode }) => [mode.way, mode.language.model]), download ? [["tidy", "s1-mini"]] : []);
+    // In one request, so that a retry of the first keeps the second.
+    assert.deepEqual(await calls(fresh, "downloadModels"), download ? [["orukeet", "s1-mini"]] : []);
+    await fresh.close();
+  }
+
+  /* ---------- a model downloading while another works ---------- */
+  {
+    const busy = await open({ viewport: { width: 1100, height: 800 } });
+    const patch = (more) => busy.evaluate((more) => window.modesTest.patch({ models: { ...window.modesTest.overview().models, ...more } }), more);
+    const progress = busy.getByRole("progressbar", { name: "Model download" });
+    await patch({ download: { pack: "whisper-small", done: 1000000, total: 270000000 }, queued: ["qwen2b"] });
+    await progress.waitFor();
+    await busy.getByText("Downloading Whisper Small: 1 MB of 270 MB. Next: Qwen 3.5 2B.").waitFor();
+    await patch({ download: { pack: "qwen2b", done: 1000000, total: 1300000000 }, queued: [] });
+    await busy.getByText("Downloading Qwen 3.5 2B: 1 MB of 1.3 GB.").waitFor();
+    await patch({ download: null });
+    await progress.waitFor({ state: "detached" });
+
+    await patch({ failed: { pack: "whisper-small", error: "Check your internet connection." } });
+    const failure = busy.getByRole("alert").filter({ hasText: "Whisper Small did not download. Check your internet connection." });
+    await failure.getByRole("button", { name: "Try again" }).click();
+    assert.deepEqual(await calls(busy, "downloadModels"), [["whisper-small"]]);
+    await shot(busy, "download-failed");
+    await failure.getByRole("button", { name: "Dismiss" }).click();
+    await failure.waitFor({ state: "detached" });
+    // Another model's download does not hide that the voice model is missing, nor the other way round.
+    await patch({ ready: false, failed: { pack: "s1-mini", error: "No space." } });
+    await busy.getByText("S1-mini did not download. No space.").waitFor();
+    await busy.getByRole("button", { name: "Download Parakeet Ultra" }).waitFor();
+    await busy.close();
+  }
+
+  /* ---------- the setup guide on a phone, in place of the app ---------- */
+  {
+    const phone = await newPage({ viewport: { width: 390, height: 800 } });
+    await phone.route("**/src/api.ts", (route) => route.fulfill({ contentType: "application/javascript", body: mockApi }));
+    await phone.goto(server.resolvedUrls.local[0]);
+    const app = phone.getByRole("navigation", { name: "Stenna" });
+    await app.waitFor();
+    const show = (showWelcome) => phone.evaluate((showWelcome) => window.modesTest.patch({
+      showWelcome, settings: { ...window.modesTest.overview().settings, mobile: true } }), showWelcome);
+    await show(true);
+    const guide = phone.getByRole("main", { name: "Quick setup" });
+    await guide.waitFor();
+    assert.equal(await app.count(), 0);
+    await fits(phone);
+    await shot(phone, "guide-phone");
+    await guide.getByRole("button", { name: "Skip setup" }).click();
+    assert.deepEqual((await calls(phone, "changeSetting")).map(([change]) => change), [{ kind: "setupCompleted", done: true }]);
+    await show(false);
+    await app.waitFor();
+    await phone.close();
   }
 
   /* ---------- a narrow window, and dark ---------- */

@@ -567,8 +567,8 @@ await check("the UI SDK bridge searches and opens the best match", async () => {
 await check("settings record a new shortcut and refuse a bare key", async () => {
   await openSettings("Shortcuts");
   await app.shot(file("settings.png"));
-  await app.press("[aria-label='Change recording shortcut']");
-  await app.shows("Press new shortcut", ".settings");
+  await app.press("[aria-label='Change recording keys']");
+  await app.shows("Press new keys", ".settings");
   await app.key("a", { code: "KeyA", keyCode: 65 });
   await app.shows("Hold Ctrl, Alt", ".settings");
   await app.key("F10", { modifiers: 1 | 2 | 8 });
@@ -579,10 +579,10 @@ await check("settings record a new shortcut and refuse a bare key", async () => 
   same([settings().notes, settings().ollama_model], ["ollama", "test-notes"]);
 });
 await check("Escape cancels a shortcut without closing the settings", async () => {
-  await app.press("[aria-label='Change pause shortcut']");
-  await app.shows("Press new shortcut", ".settings");
+  await app.press("[aria-label='Change pause keys']");
+  await app.shows("Press new keys", ".settings");
   await app.key("Escape");
-  await until("the shortcut to be kept", async () => !(await app.has("Press new shortcut", ".settings")));
+  await until("the shortcut to be kept", async () => !(await app.has("Press new keys", ".settings")));
   same(await app.count(".settings kbd"), 2);
 });
 await check("the export folder can be turned off", async () => {
