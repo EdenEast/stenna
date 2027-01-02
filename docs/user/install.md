@@ -158,7 +158,7 @@ Stenna opens a short setup guide before the app itself. On a computer, the guide
 - **Appearance:** light, dark, or the same as your system.
 - **Audio & hotkeys:** your microphone, the system audio to record, and the keys that start a meeting and dictation. A phone has only the microphone.
 - **Voice model:** what turns speech into text. **More models** adds the rest to the list. See [Models](models.md).
-- **Language model:** what tidies your dictation. S1-mini is chosen for you. Choose **No language model** to paste your words as you said them. A phone does not have this step.
+- **Language model:** what tidies your dictation. **Use a cleanup language model** is turned on with S1-mini chosen for you. Turn it off to paste your words as you said them. A phone does not have this step.
 - **Overview:** your choices, and how much there is to download.
 
 1. Choose **Download & open Stenna** at the end. The default models are about 1.3 GB on a computer. On a phone they are about 850 MB.

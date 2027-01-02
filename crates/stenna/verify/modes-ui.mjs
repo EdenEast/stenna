@@ -323,15 +323,24 @@ try {
   for (const [everyday, act, saved] of [
     // It shows the provider in use, and keeps it unless told otherwise.
     [{ language: claude }, async (guide) => {
+      assert.ok(await guide.getByRole("checkbox", { name: /Use a cleanup language model/ }).isChecked());
       assert.ok(await guide.getByRole("radio", { name: /^Claude Haiku 5\.5 \(Claude\)/ }).isChecked());
       await guide.getByRole("row", { name: /Sent to Anthropic/ }).waitFor();
     }, []],
     [{ language: claude }, (guide) => guide.getByRole("radio", { name: /^S1-mini/ }).check(),
       [["tidy", s1]]],
+    // Unchecking turns cleanup off and hides the list.
+    [{ language: claude }, async (guide) => {
+      await guide.getByRole("checkbox", { name: /Use a cleanup language model/ }).uncheck();
+      assert.equal(await guide.getByRole("radio").count(), 0);
+    }, [["exact", claude]]],
     // One that was left behind is not used again without saying so.
     [{ language: claude, way: "exact" }, async (guide) => {
-      assert.ok(await guide.getByRole("radio", { name: "No language model" }).isChecked());
-      await guide.getByRole("row", { name: /S1-mini/ }).click();
+      const toggle = guide.getByRole("checkbox", { name: /Use a cleanup language model/ });
+      assert.ok(!(await toggle.isChecked()));
+      assert.equal(await guide.getByRole("radio").count(), 0);
+      await toggle.check();
+      assert.ok(await guide.getByRole("radio", { name: /^S1-mini/ }).isChecked());
       assert.equal(await guide.getByRole("radio", { name: /Claude/ }).count(), 0);
     }, [["tidy", s1]]],
   ]) {
@@ -343,7 +352,7 @@ try {
     await guide.waitFor();
     await guide.getByRole("button", { name: "Language model", exact: true }).click();
     await act(guide);
-    await shot(guided, `guide-${saved.length === 0 ? "provider" : everyday.way ?? "tidy"}`);
+    await shot(guided, `guide-${saved.length === 0 ? "provider" : saved[0][0] === "exact" ? "off" : everyday.way ?? "tidy"}`);
     await guide.getByRole("button", { name: "Next", exact: true }).click();
     await guide.getByRole("heading", { name: "Ready to start" }).waitFor();
     await guide.getByRole("button", { name: "Open Stenna", exact: true }).click();
@@ -391,7 +400,10 @@ try {
         assert.ok(await guide.getByRole("radio", { name: /orukeet/ }).isChecked());
         assert.ok(await list.evaluate((el) => el.querySelector(":checked").getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom), "The one chosen is in view");
       }
-      if (step === "Language model") assert.ok(await guide.getByRole("radio", { name: /^S1-mini/ }).isChecked());
+      if (step === "Language model") {
+        assert.ok(await guide.getByRole("checkbox", { name: /Use a cleanup language model/ }).isChecked());
+        assert.ok(await guide.getByRole("radio", { name: /^S1-mini/ }).isChecked());
+      }
     }
     // Without the download, dictation is not set to a model that is not there.
     const download = shortcuts === "own";

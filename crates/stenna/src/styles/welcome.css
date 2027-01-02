@@ -229,6 +229,40 @@
 
 .welcome-more { margin-top: 12px; }
 
+.welcome-check {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--ln);
+  border-radius: var(--rc);
+  background: var(--side);
+  text-align: left;
+  cursor: pointer;
+}
+.welcome-check:hover { background: var(--sunk); }
+.welcome-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--ac);
+}
+.welcome-check strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--t);
+}
+.welcome-check small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--t2);
+}
+
 /* ---------- a table of models to choose from ---------- */
 /* It takes the height left in the step and scrolls, so the heading stays. */
 .welcome-pane:has(> .model-scroll) { min-height: 0; }
