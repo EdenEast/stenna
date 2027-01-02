@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronUp, Cloud, Copy, History, Lock, Mic, RefreshCw, Settings as SettingsIcon, TriangleExclamationPoint, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Cloud, Copy, Lock, Mic, RefreshCw, Settings as SettingsIcon, TriangleExclamationPoint, X } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { api } from "./api";
 import type { Dictated, LiveDictation, ModeInfo, Overview, Pasted } from "./bindings";
@@ -24,13 +24,15 @@ function returnToBox() {
 }
 
 /** Puts the cursor in `box` and starts listening, as the shortcut does hands-free. */
-export function StartDictation({ overview, box, run, primary }: {
+export function StartDictation({ overview, box, run, primary, onBeforeStart }: {
   overview: Overview;
   box: RefObject<HTMLTextAreaElement | NoteBoxHandle | null>;
   run: Run;
   primary?: boolean;
+  onBeforeStart?: () => void;
 }) {
   function start() {
+    onBeforeStart?.();
     const text = box.current;
     if (text instanceof HTMLTextAreaElement) {
       if (text !== document.activeElement) {
@@ -80,10 +82,34 @@ export function DictationStrip({ live, run }: { live: LiveDictation; run: Run })
   );
 }
 
+/** Shared collapsible section heading for the Dictation page. */
+export function CollapsibleSection({ id, title, meta, actions, open, onToggle, children }: {
+  id: string;
+  title: string;
+  meta?: ReactNode;
+  actions?: ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section className="dict-section" aria-labelledby={id}>
+      <div className="dict-section-head">
+        <button type="button" className="dict-section-toggle" aria-expanded={open} onClick={onToggle}>
+          {open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
+          <h2 id={id}>{title}</h2>
+          {meta !== undefined && <span className="dict-section-meta">{meta}</span>}
+        </button>
+        {actions && <div className="dict-section-acts">{actions}</div>}
+      </div>
+      {open && <div className="dict-section-body">{children}</div>}
+    </section>
+  );
+}
+
 /**
- * Dictation: a single calm workspace combining a talk-first practice canvas,
- * scannable mode cards with a tabbed editor, a collapsible Command mode row,
- * and a quiet latest-dictation bar with expandable recent history.
+ * Dictation: a single calm workspace with collapsible sections for Practise here,
+ * Modes, Command mode, and Recent dictations directly on the page (no sidebar).
  */
 export function DictationArea({ overview, run, bar }: {
   overview: Overview;
@@ -96,6 +122,7 @@ export function DictationArea({ overview, run, bar }: {
   const hasKey = settings.shortcuts !== "external" && settings.dictate.keys !== "";
   const dictateKeys = keyLabel(settings.dictate.keys);
   const practice = useRef<HTMLTextAreaElement>(null);
+  const [practiceOpen, setPracticeOpen] = useState(true);
   const { modes } = settings.dictation;
   const busy = overview.dictating !== null || dictations.some(({ again }) => again?.kind === "writing");
   const away = modes.filter(({ to }) => to !== "thisDevice");
@@ -124,7 +151,7 @@ export function DictationArea({ overview, run, bar }: {
                   </p>
 
                   <div className="dict-action-row">
-                    <StartDictation overview={overview} box={practice} run={run} primary />
+                    <StartDictation overview={overview} box={practice} run={run} primary onBeforeStart={() => setPracticeOpen(true)} />
                     <div className="dict-trust-pills">
                       <span className="dict-trust-pill">
                         <Lock size={13} aria-hidden="true" />
@@ -138,7 +165,14 @@ export function DictationArea({ overview, run, bar }: {
                       )}
                     </div>
                   </div>
+                </header>
 
+                <CollapsibleSection
+                  id="dictation-practice-heading"
+                  title="Practise here"
+                  open={practiceOpen}
+                  onToggle={() => setPracticeOpen((was) => !was)}
+                >
                   <div className="dict-canvas">
                     <textarea
                       id="dictation-try"
@@ -154,7 +188,7 @@ export function DictationArea({ overview, run, bar }: {
                     />
                     <small className="dict-canvas-foot">Not saved · Also appears in recent dictations</small>
                   </div>
-                </header>
+                </CollapsibleSection>
 
                 {modesContent}
 
@@ -168,80 +202,38 @@ export function DictationArea({ overview, run, bar }: {
   );
 }
 
-/** Calm latest-dictation strip that expands to show up to 10 recent dictations with on-demand Rewrite. */
+/** Recent dictations listed directly on the Dictation page under a collapsible heading. */
 function RecentHistory({ dictations, modes, busy, run }: {
   dictations: readonly Dictated[];
   modes: readonly ModeInfo[];
   busy: boolean;
   run: Run;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const [copiedLatest, setCopiedLatest] = useState(false);
-  const latest = dictations[0];
-
-  useEffect(() => {
-    if (!copiedLatest) return;
-    const done = setTimeout(() => setCopiedLatest(false), 2000);
-    return () => clearTimeout(done);
-  }, [copiedLatest]);
-
-  if (!latest) {
-    return (
-      <section className="dict-recent-empty" aria-label="Recent dictations">
-        <History size={14} aria-hidden="true" />
-        <span>Your last 10 dictations appear here so you can copy or rewrite them.</span>
-      </section>
-    );
-  }
-
-  const latestTime = new Date(latest.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const latestMode = modes.find(({ mode }) => mode.id === latest.mode)?.mode.name;
-  const latestPlace = [latest.app !== null && appName(latest.app), latestMode].filter(Boolean).join(" · ");
+  const [open, setOpen] = useState(true);
 
   return (
-    <section className="dict-recent-section" aria-label="Recent dictations">
-      {!expanded ? (
-        <div className="dict-latest-bar">
-          <div className="dict-latest-copy">
-            <div className="dict-latest-meta">
-              <History size={13} aria-hidden="true" />
-              <time dateTime={new Date(latest.at).toISOString()}>{latestTime}</time>
-              {latestPlace && <span>{latestPlace}</span>}
-            </div>
-            <p className="dict-latest-text">{latest.text}</p>
-          </div>
-          <div className="dict-latest-acts">
-            <button type="button" className="btn ghost" aria-label={`Copy latest dictation from ${latestTime}`}
-              onClick={() => void navigator.clipboard.writeText(latest.text).then(() => setCopiedLatest(true))}>
-              {copiedLatest ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-              {copiedLatest ? "Copied" : "Copy"}
-            </button>
-            <button type="button" className="btn" aria-expanded={expanded} onClick={() => setExpanded(true)}>
-              <span>Recent ({dictations.length})</span>
-              <ChevronDown size={14} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
+    <CollapsibleSection
+      id="recent-dictations-heading"
+      title="Recent dictations"
+      meta={dictations.length > 0 ? `${dictations.length}` : undefined}
+      open={open}
+      onToggle={() => setOpen((was) => !was)}
+      actions={dictations.length > 0 ? (
+        <button type="button" className="btn ghost" onClick={() => run(api.clearDictations())}>
+          Clear
+        </button>
+      ) : undefined}
+    >
+      {dictations.length === 0 ? (
+        <p className="mode-note">Nothing yet. Your last 10 dictations appear here so you can copy or rewrite them.</p>
       ) : (
-        <div className="dict-history-panel">
-          <div className="dict-history-head">
-            <button type="button" className="btn ghost dict-history-toggle" aria-expanded={expanded} onClick={() => setExpanded(false)}>
-              <History size={15} aria-hidden="true" />
-              <span>Recent dictations ({dictations.length})</span>
-              <ChevronUp size={15} aria-hidden="true" />
-            </button>
-            <button type="button" className="btn ghost" onClick={() => { run(api.clearDictations()); setExpanded(false); }}>
-              Clear
-            </button>
-          </div>
-          <ul className="recent">
-            {dictations.map((dictated) => (
-              <RecentDictation key={dictated.id} dictated={dictated} modes={modes} busy={busy} run={run} />
-            ))}
-          </ul>
-        </div>
+        <ul className="recent">
+          {dictations.map((dictated) => (
+            <RecentDictation key={dictated.id} dictated={dictated} modes={modes} busy={busy} run={run} />
+          ))}
+        </ul>
       )}
-    </section>
+    </CollapsibleSection>
   );
 }
 
@@ -279,7 +271,7 @@ function RecentDictation({ dictated, modes, busy, run }: {
       <div className="acts">
         {dictated.heard !== null && (
           <button type="button" className="btn ghost" aria-expanded={rewriting} disabled={busy}
-            onClick={() => setRewriting((open) => !open)}>
+            onClick={() => setRewriting((isOpen) => !isOpen)}>
             <RefreshCw size={13} aria-hidden="true" /> Rewrite
           </button>
         )}

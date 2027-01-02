@@ -285,7 +285,6 @@ try {
 
   /* ---------- recent dictations ---------- */
   const recents = main.getByRole("region", { name: "Recent dictations" });
-  await recents.getByRole("button", { name: /^Recent \(/ }).click();
   await recents.getByText("Slack · Chat").waitFor();
   await recents.getByText("The language model did not write it: Claude took too long").waitFor();
   await recents.getByRole("button", { name: "Rewrite" }).first().click();

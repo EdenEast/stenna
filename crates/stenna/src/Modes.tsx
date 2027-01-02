@@ -1,11 +1,12 @@
 // Dictation modes: spacious 2-column mode cards, a calm 3-tab mode editor,
 // and a compact collapsible Command mode row. A mode is saved as it is changed.
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Cloud, Download, Lock, Plus, Sparkles, TriangleExclamationPoint, Upload, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Cloud, Download, Lock, Plus, TriangleExclamationPoint, Upload, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { AppPicker, appKey } from "./AppPicker";
 import type { CleanupModelInfo, CleanupStyle, DictationMode, LanguageModel, ModeInfo, Overview, Runner, SettingChange, Way, Pack } from "./bindings";
 import { Confirm } from "./Confirm";
+import { CollapsibleSection } from "./Dictation";
 import { ModelPair } from "./ModelPair";
 import { accounts, keepsCopyNotice, languageName, readinessText, useHarnesses } from "./providers";
 import { SettingsImportDialog, formatImportSummary, useSettingsTransfer } from "./SettingsTransfer";
@@ -147,14 +148,19 @@ function describe({ way, style, language }: DictationMode): string {
 function ModeGrid({ overview, add, edit }: { overview: Overview; add: () => void; edit: (mode: DictationMode) => void }) {
   const { settings } = overview;
   const { modes, keepPicked } = settings.dictation;
+  const [open, setOpen] = useState(true);
   const { busy, status, setStatus, problem, setProblem, preview, setPreview, runExport, runPickImport } = useSettingsTransfer("modes");
   const keys = keyLabel(settings.changeMode.keys);
 
   return (
-    <section className="modes-list" aria-labelledby="modes-heading">
-      <div className="doc-head">
-        <h2 id="modes-heading">Modes</h2>
-        <div className="doc-head-acts">
+    <CollapsibleSection
+      id="modes-heading"
+      title="Modes"
+      meta={`${modes.length}`}
+      open={open}
+      onToggle={() => setOpen((was) => !was)}
+      actions={(
+        <>
           <button type="button" className="btn ghost" disabled={busy} onClick={() => void runPickImport()}>
             <Upload size={14} aria-hidden="true" /> Import
           </button>
@@ -167,9 +173,9 @@ function ModeGrid({ overview, add, edit }: { overview: Overview; add: () => void
           }, "modes")}>
             <Download size={14} aria-hidden="true" /> Export
           </button>
-        </div>
-      </div>
-
+        </>
+      )}
+    >
       {status !== undefined && <p className="transfer-status" role="status">{status}</p>}
       {problem !== undefined && <p className="setting-problem" role="alert">{problem}</p>}
       <SettingsImportDialog
@@ -218,7 +224,7 @@ function ModeGrid({ overview, add, edit }: { overview: Overview; add: () => void
           : keys !== "" ? <>press <kbd>{keys}</kbd></>
           : "click the mode’s name on the overlay"} while you talk.
       </p>
-    </section>
+    </CollapsibleSection>
   );
 }
 
@@ -452,7 +458,7 @@ function ModeEditor({ initial, overview, run, back, leave }: {
   );
 }
 
-/** Command mode (#82): compact 1-row toggle bar that expands inline when clicked. */
+/** Command mode (#82): collapsible section with status in the heading. */
 function CommandMode({ overview, run }: { overview: Overview; run: Run }) {
   const { models, settings } = overview;
   const { commandModel: chosen, commandRecipient: to } = settings.dictation;
@@ -463,48 +469,42 @@ function CommandMode({ overview, run }: { overview: Overview; run: Run }) {
   const statusLabel = chosen === null ? "Off" : languageName(chosen, models.cleanup, known);
 
   return (
-    <section className="command-bar" aria-labelledby="command-mode">
-      <button type="button" className="command-bar-toggle" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
-        <Sparkles size={15} aria-hidden="true" />
-        <span className="command-bar-copy">
-          <strong id="command-mode">Command mode</strong>
-          <small>
-            Select text{keys !== "" && settings.shortcuts !== "external" ? <>, press <kbd>{keys}</kbd></> : ""}, and say how to change it.
+    <CollapsibleSection
+      id="command-mode"
+      title="Command mode"
+      meta={statusLabel}
+      open={open}
+      onToggle={() => setOpen((was) => !was)}
+    >
+      <p className="mode-note">
+        Select text{keys !== "" && settings.shortcuts !== "external" ? <>, press <kbd>{keys}</kbd></> : ""}, and say how to
+        change it. {chosen === null ? "Choose a language model to turn it on." : ""}
+      </p>
+      <ModelPair models={models} run={run}
+        language={{ value: chosen, follow: true, canTurnOff: true, choose }}>
+        {chosen !== null && (
+          <small className="dest">
+            {to === "thisDevice"
+              ? <><Lock size={13} aria-hidden="true" /> Your selected text stays on this device.</>
+              : <><Cloud size={13} aria-hidden="true" /> Your selected text is sent to {recipientName(to)}.</>}
           </small>
-        </span>
-        <span className="command-bar-status">{statusLabel}</span>
-        {open ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
-      </button>
-
-      {open && (
-        <div className="command-bar-body">
-          <ModelPair models={models} run={run}
-            language={{ value: chosen, follow: true, canTurnOff: true, choose }}>
-            {chosen !== null && (
-              <small className="dest">
-                {to === "thisDevice"
-                  ? <><Lock size={13} aria-hidden="true" /> Your selected text stays on this device.</>
-                  : <><Cloud size={13} aria-hidden="true" /> Your selected text is sent to {recipientName(to)}.</>}
-              </small>
-            )}
-          </ModelPair>
-          {chosen !== null && (chosen.runsOn === "claude" || chosen.runsOn === "codex") && (
-            <div className="field">
-              <div>
-                <strong>Thinking</strong>
-                <small>Lower is faster.</small>
-              </div>
-              <div className="seg" role="group" aria-label="Command mode thinking">
-                {thinkingLevels.map(({ id, name }) => (
-                  <button key={id} type="button" aria-pressed={chosen.thinking === id}
-                    onClick={() => choose({ ...chosen, thinking: id })}>{name}</button>
-                ))}
-              </div>
-            </div>
-          )}
+        )}
+      </ModelPair>
+      {chosen !== null && (chosen.runsOn === "claude" || chosen.runsOn === "codex") && (
+        <div className="field">
+          <div>
+            <strong>Thinking</strong>
+            <small>Lower is faster.</small>
+          </div>
+          <div className="seg" role="group" aria-label="Command mode thinking">
+            {thinkingLevels.map(({ id, name }) => (
+              <button key={id} type="button" aria-pressed={chosen.thinking === id}
+                onClick={() => choose({ ...chosen, thinking: id })}>{name}</button>
+            ))}
+          </div>
         </div>
       )}
-    </section>
+    </CollapsibleSection>
   );
 }
 

@@ -27,7 +27,65 @@
 
 .dict-doc {
   width: min(100%, 740px);
-  gap: 28px;
+  gap: 24px;
+}
+
+/* ---------- Collapsible section headings ---------- */
+.dict-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--ln);
+}
+.dict-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.dict-section-toggle {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 2px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: var(--rc);
+  background: transparent;
+  color: var(--t);
+  text-align: left;
+}
+.dict-section-toggle:hover {
+  background: var(--sunk);
+}
+.dict-section-toggle > svg {
+  color: var(--t2);
+  flex: none;
+}
+.dict-section-toggle h2 {
+  font: 600 18px/1.3 var(--sans);
+  color: var(--t);
+}
+.dict-section-meta {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--t2);
+  font-variant-numeric: tabular-nums;
+}
+.dict-section-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.dict-section-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
 
 .dict-hero {
@@ -108,7 +166,7 @@
 /* ---------- Mode cards ---------- */
 .dict-modes-wrap {
   display: grid;
-  gap: 16px;
+  gap: 24px;
 }
 
 .modes-list,
@@ -218,142 +276,22 @@
   color: var(--t);
 }
 
-/* ---------- Collapsible Command mode bar ---------- */
-.command-bar {
-  border: 1px solid var(--ln);
-  border-radius: var(--r-card);
-  background: var(--side);
-  overflow: hidden;
-}
-.command-bar-toggle {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 13px 16px;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  color: var(--t);
-}
-.command-bar-toggle:hover {
-  background: var(--sunk);
-}
-.command-bar-toggle > svg:first-child {
-  color: var(--ac);
-}
-.command-bar-copy {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-.command-bar-copy strong {
-  font-size: 14px;
-  font-weight: 600;
-}
-.command-bar-copy small {
-  font-size: 13px;
-  color: var(--t2);
-}
-.command-bar-status {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--t2);
-  white-space: nowrap;
-}
-.command-bar-body {
-  display: grid;
-  gap: 12px;
-  padding: 14px 16px 16px;
-  border-top: 1px solid var(--ln);
-  background: var(--bg2);
-}
-
-/* ---------- Latest dictation & expandable history ---------- */
-.dict-recent-empty {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 14px;
-  border-top: 1px solid var(--ln);
-  font-size: 13px;
-  color: var(--t2);
-}
-
-.dict-recent-section {
-  border: 1px solid var(--ln);
-  border-radius: var(--r-card);
-  background: var(--side);
-  overflow: hidden;
-}
-
-.dict-latest-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 16px;
-  padding: 12px 16px;
-}
-.dict-latest-copy {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-}
-.dict-latest-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--t2);
-}
-.dict-latest-meta time {
-  font-variant-numeric: tabular-nums;
-}
-.dict-latest-text {
-  font: 14.5px/1.5 var(--read-font);
-  color: var(--t);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dict-latest-acts {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
-
-.dict-history-panel {
-  display: grid;
-}
-.dict-history-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--ln);
-}
-.dict-history-toggle {
-  color: var(--t);
-  font-weight: 600;
-}
-
+/* ---------- Recent dictations ---------- */
 .recent {
   list-style: none;
   margin: 0;
   padding: 0;
-  background: var(--bg2);
+  border: 1px solid var(--ln);
+  border-radius: var(--r-card);
+  background: var(--side);
+  overflow: hidden;
 }
 .recent li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px 10px;
   align-items: center;
-  padding: 12px 16px;
+  padding: 13px 16px;
 }
 .recent li + li {
   border-top: 1px solid var(--ln);
@@ -707,11 +645,10 @@
 [data-layout="phone"] {
   .dict-hero-top h1 { font-size: 27px; }
   .dict-action-row > .btn.primary { width: 100%; height: 44px; }
+  .dict-section-toggle { min-height: 44px; }
+  .dict-section-acts .btn { min-height: 40px; }
   .mode-cards { grid-template-columns: minmax(0, 1fr); }
   .mode-card { min-height: 84px; padding: 14px; }
-  .command-bar-toggle { min-height: 52px; padding: 12px 14px; }
-  .dict-latest-acts .btn,
-  .dict-history-head .btn,
   .mode-tabs button { min-height: 44px; }
   .mode-list button { gap: 10px; padding: 13px 14px; }
   :is(.mode-editor, .recent) :is(.btn, select, .seg button),
