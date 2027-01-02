@@ -370,10 +370,10 @@ pub fn delete_meeting(shell: State<'_, Shell>, meeting: u64) {
     shell.send(Command::DeleteMeeting(MeetingId::new(meeting)));
 }
 
-/// Downloads what this pack still needs, queueing behind any active download.
+/// Downloads what these packs still need, queueing behind any active download.
 #[tauri::command(async)]
-pub fn download_models(shell: State<'_, Shell>, pack: Pack) {
-    shell.download_models(pack.into());
+pub fn download_models(shell: State<'_, Shell>, packs: Vec<Pack>) {
+    shell.download_models(packs.into_iter().map(Into::into).collect());
 }
 
 #[tauri::command(async)]

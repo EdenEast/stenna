@@ -51,13 +51,14 @@ type LanguageChoice = CleanupModel | "provider" | "none";
 type Run = (request: Promise<unknown>) => void;
 
 /** The setup guide. It fills its window, and is shown until Rust says setup is over. */
-export function WelcomeSetup({ preview, overview, appearance, updateAppearance, problem, run }: {
+export function WelcomeSetup({ preview, overview, appearance, updateAppearance, problem, dismissProblem, run }: {
   preview: boolean;
   overview: Overview;
   appearance: AppearancePrefs;
   updateAppearance: (patch: Partial<AppearancePrefs>) => void;
   /** What went wrong with the last request. */
   problem: string | undefined;
+  dismissProblem: () => void;
   run: Run;
 }) {
   const { settings, models } = overview;
@@ -103,6 +104,8 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
 
   const currentStep = steps[stepIndex]?.id ?? "welcome";
   const { capturing, problem: hotkeyProblem } = useShortcutCapture(settings, run, currentStep === "audio" && !preview);
+  // The app's own banners are not in this window.
+  const shownProblem = problem ?? overview.problems[0];
   const isLast = stepIndex === steps.length - 1;
   const cleanupOn = language !== "none";
 
@@ -122,8 +125,6 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
     ? selectedCleanupInfo.size
     : 0;
   const totalDownloadBytes = speechBytesToDownload + cleanupBytesToDownload;
-
-  const isDownloading = models.download !== null;
 
   const changeSetting = (change: SettingChange) => {
     if (preview) return;
@@ -170,12 +171,10 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
     const work = async () => {
       await saveModelChoices(startDownload);
       if (startDownload) {
-        if (speechNeedsDownload) {
-          await api.downloadModels(speech);
-        }
-        if (cleanupNeedsDownload && selectedCleanupInfo) {
-          await api.downloadModels(selectedCleanupInfo.id);
-        }
+        // These choices replace what retrying an earlier failure would bring back.
+        await api.dismissFailedDownload();
+        await api.downloadModels(...(speechNeedsDownload ? [speech] : []),
+          ...(cleanupNeedsDownload && selectedCleanupInfo ? [selectedCleanupInfo.id] : []));
       }
       // Last, since it closes the guide's window.
       await api.changeSetting({ kind: "setupCompleted", done: true });
@@ -219,7 +218,7 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
     { step: "audio", label: "Hotkeys", desktop: true, value: settings.shortcuts === "external" ? "Set in your desktop"
       : `Meeting ${keys(settings.record)}, dictation ${keys(settings.dictate)}` },
     { step: "voice", label: "Voice model", value: selectedSpeechInfo ? withSize(selectedSpeechInfo) : speech },
-    { step: "language", label: "Language model", desktop: true, value: language === "provider" ? `${providerName}, ${sentTo(everydayTo).toLowerCase()}`
+    { step: "language", label: "Language model", desktop: true, value: language === "provider" ? `${providerName} · ${sentTo(everydayTo)}`
       : selectedCleanupInfo ? withSize(selectedCleanupInfo) : "None" },
   ];
 
@@ -382,7 +381,12 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
         </div>
       </div>
 
-      {problem && <p className="welcome-problem setting-problem" role="alert">{problem}</p>}
+      {shownProblem !== undefined && (
+        <p className="welcome-problem setting-problem" role="alert">
+          {shownProblem}{" "}
+          <button type="button" className="link-btn" onClick={problem === undefined ? () => run(api.dismissProblems()) : dismissProblem}>Dismiss</button>
+        </p>
+      )}
 
       <div className="welcome-foot">
         <button type="button" className="btn ghost" onClick={skip}>
@@ -396,13 +400,13 @@ export function WelcomeSetup({ preview, overview, appearance, updateAppearance, 
           )}
           {isLast ? (
             <>
-              {totalDownloadBytes > 0 && !isDownloading && (
+              {totalDownloadBytes > 0 && (
                 <button type="button" className="btn" onClick={() => finish(false)}>
                   Open without downloading
                 </button>
               )}
               <button type="button" className="btn primary" onClick={() => finish(totalDownloadBytes > 0)}>
-                {totalDownloadBytes > 0 && !isDownloading ? "Download & open Stenna" : "Open Stenna"}
+                {totalDownloadBytes > 0 ? "Download & open Stenna" : "Open Stenna"}
               </button>
             </>
           ) : (

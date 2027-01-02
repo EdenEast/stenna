@@ -327,9 +327,13 @@ export function App() {
     return true;
   }
 
-  // Android's Back closes what is over a phone's main area, then goes back along the links followed.
+  // Android's Back closes a setup guide run again, then what is over a phone's main area, then goes back along the links followed.
   const stepBack = useRef((): boolean => false);
   stepBack.current = () => {
+    if (!desktop && overview?.showWelcome && !overview.firstSetup) {
+      run(api.dismissWelcome());
+      return true;
+    }
     if (layout !== "phone" || pane === "main") return goBack();
     setPane("main");
     return true;
@@ -392,7 +396,7 @@ export function App() {
   if (!desktop && overview.showWelcome) {
     return (
       <WelcomeSetup preview={overview.welcomePreview} overview={overview} appearance={appearance} updateAppearance={updateAppearance}
-        problem={message?.error ? message.text : undefined} run={run} />
+        problem={message?.error ? message.text : undefined} dismissProblem={() => setMessage(undefined)} run={run} />
     );
   }
   const isRecording = overview.recording !== null;
@@ -843,43 +847,36 @@ function ModelBanner({ models, run }: { models: Models; run: (request: Promise<u
   const inUse = speechModel(models);
   const { download: running, failed, queued } = models;
   const nameOf = (pack: Pack) => [...models.speech, ...models.cleanup].find(({ id }) => id === pack)?.name ?? pack;
-  if (running && (models.ready || running.pack === models.inUse)) {
-    return (
-      <div className="banner">
-        <span>
-          Downloading {nameOf(running.pack)}: {fileSize(running.done)} of {fileSize(running.total)}.
-          {queued.length > 0 && <small> Next: {queued.map(nameOf).join(", ")}.</small>}
-        </span>
-        <progress value={running.done} max={running.total} aria-label="Model download">
-          {percent(running.done / Math.max(1, running.total))}
-        </progress>
-      </div>
-    );
-  }
-  if (failed && (models.ready || failed.pack === models.inUse)) {
-    return (
-      <div className="banner problem" role="alert">
-        <span>{nameOf(failed.pack)} did not download. {failed.error}</span>
-        <button type="button" className="btn" disabled={running !== null} onClick={() => run(api.downloadModels(failed.pack))}>
-          Try again
-        </button>
-        {models.ready && (
-          <button type="button" className="btn ghost" onClick={() => run(api.dismissFailedDownload())}>Dismiss</button>
-        )}
-      </div>
-    );
-  }
-  if (models.ready) return null;
+  const shownFailure = running ? null : failed;
+  const needsInUse = !models.ready && running?.pack !== models.inUse && !queued.includes(models.inUse) && shownFailure?.pack !== models.inUse;
   return (
-    <div className="banner">
-      <span>
-        {running
-          ? `Stenna needs ${inUse.name} to transcribe. Another model is downloading first.`
-          : `Stenna needs ${inUse.name} to transcribe on this device.`}
-      </span>
-      <button type="button" className="btn" disabled={running !== null} onClick={() => run(api.downloadModels(models.inUse))}>
-        Download {inUse.name}
-      </button>
-    </div>
+    <>
+      {running && (
+        <div className="banner">
+          <span>
+            Downloading {nameOf(running.pack)}: {fileSize(running.done)} of {fileSize(running.total)}.
+            {queued.length > 0 && <small> Next: {queued.map(nameOf).join(", ")}.</small>}
+          </span>
+          <progress value={running.done} max={running.total} aria-label="Model download">
+            {percent(running.done / Math.max(1, running.total))}
+          </progress>
+        </div>
+      )}
+      {shownFailure && (
+        <div className="banner problem" role="alert">
+          <span>{nameOf(shownFailure.pack)} did not download. {shownFailure.error}</span>
+          <button type="button" className="btn" onClick={() => run(api.downloadModels(shownFailure.pack))}>Try again</button>
+          {(models.ready || shownFailure.pack !== models.inUse) && (
+            <button type="button" className="btn ghost" onClick={() => run(api.dismissFailedDownload())}>Dismiss</button>
+          )}
+        </div>
+      )}
+      {needsInUse && (
+        <div className="banner">
+          <span>Stenna needs {inUse.name} to transcribe on this device.</span>
+          <button type="button" className="btn" onClick={() => run(api.downloadModels(models.inUse))}>Download {inUse.name}</button>
+        </div>
+      )}
+    </>
   );
 }

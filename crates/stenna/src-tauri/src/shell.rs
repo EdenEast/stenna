@@ -151,8 +151,7 @@ enum OpenAction {
     ResetAppearance,
 }
 
-/// The label of the setup guide's window.
-#[cfg(desktop)]
+/// The label of the setup guide's window. Only a computer makes one.
 pub const WELCOME: &str = "welcome";
 
 struct PendingImport {
@@ -322,15 +321,18 @@ impl Shell {
         });
         if let Some(speech) = missing {
             log::info!("{speech} missing: downloading");
-            self.download_models(speech.into());
+            self.download_models(vec![speech.into()]);
         }
     }
 
-    /// Downloads a model pack, or queues it behind an active download.
-    pub fn download_models(&self, pack: Pack) {
-        if let Some(next) = self.change(|state| state.request_download(pack)) {
-            self.send_now(Command::DownloadModels(next));
-        }
+    /// Downloads model packs in order, behind any active download. On the
+    /// main thread, so after the settings changed before it.
+    pub fn download_models(&self, packs: Vec<Pack>) {
+        self.on_main_thread(move |shell| {
+            if let Some(next) = shell.change(|state| state.request_downloads(packs)) {
+                shell.send_now(Command::DownloadModels(next));
+            }
+        });
     }
 
     /// Opens the setup guide in the requested mode: in its own window on

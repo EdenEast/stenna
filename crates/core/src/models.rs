@@ -737,7 +737,7 @@ fn http_reason(error: &ureq::Error) -> String {
         | ureq::Error::Timeout(_)
         | ureq::Error::HostNotFound
         | ureq::Error::ConnectionFailed => {
-            "Stenna could not reach the download server. Check your internet connection.".into()
+            "The connection to the download server failed. Check your internet connection.".into()
         }
         _ => format!("The download server did not answer as expected: {error}."),
     }
@@ -793,6 +793,7 @@ pub fn download(
 /// An HTTP client that gives up on a server silent for `stalled_after`.
 fn agent(stalled_after: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
+        .timeout_resolve(Some(stalled_after))
         .timeout_connect(Some(stalled_after))
         .timeout_per_read(Some(stalled_after))
         .build()
@@ -855,6 +856,9 @@ fn fetch(
         file: file.path,
         error,
     };
+    if cancel.load(Ordering::Relaxed) {
+        return Err(DownloadError::Cancelled);
+    }
     let mut request = agent.get(file.url);
     if have > 0 {
         request = request.header("Range", format!("bytes={have}-"));
@@ -926,10 +930,10 @@ mod tests {
 
     use super::*;
 
-    const LIMIT: Duration = Duration::from_millis(400);
+    const LIMIT: Duration = Duration::from_secs(1);
 
     /// Downloads 8 bytes from a server that sends `sent` of them, one every
-    /// 100 ms, then goes silent with the connection open.
+    /// 200 ms, then goes silent with the connection open.
     fn download_from_slow_server(sent: usize, cancel: bool) -> Result<(), DownloadError> {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
@@ -940,7 +944,7 @@ mod tests {
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n")
                 .unwrap();
             for _ in 0..sent {
-                thread::sleep(Duration::from_millis(100));
+                thread::sleep(Duration::from_millis(200));
                 stream.write_all(b"a").unwrap();
             }
             // Holds the connection open until the client hangs up.
@@ -995,7 +999,7 @@ mod tests {
 
     #[test]
     fn a_slow_download_outlasts_the_limit() {
-        // 800 ms in all, twice the limit.
+        // 1.6 seconds in all, longer than the limit.
         download_from_slow_server(8, false).unwrap();
     }
 }

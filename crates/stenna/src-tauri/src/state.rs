@@ -53,11 +53,9 @@ pub struct FailedDownload {
     pub error: String,
     /// The packs that were waiting behind it.
     queued: Vec<Pack>,
-    /// The speech model to switch to once downloaded.
+    /// The speech model to switch to once downloaded, unless the user has
+    /// chosen one since.
     switch: Option<SpeechModel>,
-    /// The speech model in use when it failed. Choosing another one since
-    /// then drops the switch.
-    in_use: SpeechModel,
 }
 
 /// The recording in progress.
@@ -387,7 +385,10 @@ impl AppState {
     /// finished or skipped, so the guide comes back at the next start. It does
     /// not end a recording.
     pub fn closing_welcome_quits(&self) -> bool {
-        !self.welcome_preview() && !self.settings().setup_completed && !self.is_recording()
+        !self.welcome_preview()
+            && !self.settings().setup_completed
+            && !self.is_starting()
+            && !self.is_recording()
     }
 
     /// Requests a model download, queueing it if another download is active.
@@ -416,9 +417,7 @@ impl AppState {
                     self.models.queued.push(waiting);
                 }
             }
-            if self.models.pending_speech_switch.is_none()
-                && self.preferences.settings().speech_model() == failed.in_use
-            {
+            if self.models.pending_speech_switch.is_none() {
                 self.models.pending_speech_switch = failed.switch;
             }
         }
@@ -432,6 +431,15 @@ impl AppState {
             },
         ));
         Some(pack)
+    }
+
+    /// Requests several downloads at once, so that the first failing keeps the
+    /// rest for its retry. Returns the one to start now, if any.
+    pub fn request_downloads(&mut self, packs: Vec<Pack>) -> Option<Pack> {
+        packs
+            .into_iter()
+            .filter_map(|pack| self.request_download(pack))
+            .last()
     }
 
     /// Takes the failed download if it was for `pack`.
@@ -836,7 +844,6 @@ impl AppState {
                     error: why.clone(),
                     queued: std::mem::take(&mut self.models.queued),
                     switch: self.models.pending_speech_switch.take(),
-                    in_use: self.preferences.settings().speech_model(),
                 });
                 reaction.show_window = true;
             }
@@ -1184,6 +1191,11 @@ impl AppState {
             }
             _ => None,
         };
+        if let Change::Page(SettingChange::SpeechModel { .. }) = change
+            && let Some(failed) = &mut self.models.failed
+        {
+            failed.switch = None;
+        }
         if let Change::Page(SettingChange::SetupCompleted { done: true }) = change {
             // Even if it cannot be saved, the guide must let the user go.
             self.welcome_launch = WelcomeLaunch::Auto;
@@ -1726,6 +1738,24 @@ mod tests {
         let reaction = state.apply(&Event::ModelsReady(v2.into()));
         assert_eq!(reaction.activate_speech, None);
         assert_eq!(state.settings().speech_model(), small);
+    }
+
+    #[test]
+    fn a_retry_does_not_switch_after_choosing_the_same_model_again() {
+        let (_dir, mut state) = state(true);
+        let v2 = SpeechModel::ParakeetV2;
+        let in_use = state.settings().speech_model();
+        failed_switch(&mut state, v2);
+
+        state.apply_settings(
+            SettingChange::SpeechModel {
+                speech: in_use.into(),
+            },
+            None,
+        );
+        state.request_download(v2.into());
+        let reaction = state.apply(&Event::ModelsReady(v2.into()));
+        assert_eq!(reaction.activate_speech, None);
     }
 
     #[test]

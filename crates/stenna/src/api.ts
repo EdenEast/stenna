@@ -81,8 +81,8 @@ export const api = {
   /** Leaves the meeting being listened to. */
   stopPlayback: () => invoke<void>("stop_playback"),
 
-  /** Downloads what this speech or cleanup model still needs. One download runs at a time. */
-  downloadModels: (pack: Pack) => invoke<void>("download_models", { pack }),
+  /** Downloads what these speech or cleanup models still need, one after another. */
+  downloadModels: (...packs: Pack[]) => invoke<void>("download_models", { packs }),
   cancelModelDownload: () => invoke<void>("cancel_model_download"),
   /** Forgets the download that failed. */
   dismissFailedDownload: () => invoke<void>("dismiss_failed_download"),

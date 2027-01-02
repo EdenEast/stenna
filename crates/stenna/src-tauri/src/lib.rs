@@ -108,7 +108,13 @@ pub fn run() {
     #[cfg(desktop)]
     if test_folder.is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            if let Some(shell) = app.try_state::<Shell>() {
+            let app = app.clone();
+            // Windows calls this inside a window message, where making a
+            // window can hang.
+            std::thread::spawn(move || {
+                let Some(shell) = app.try_state::<Shell>() else {
+                    return;
+                };
                 match args.get(1).map(String::as_str) {
                     Some("toggle") => shell.toggle_recording(),
                     Some("pause") => shell.toggle_pause(),
@@ -123,7 +129,7 @@ pub fn run() {
                     Some("--welcome-preview") => shell.open_welcome(WelcomeLaunch::Preview),
                     _ => shell.show_window(),
                 }
-            }
+            });
         }));
     }
     #[cfg(desktop)]

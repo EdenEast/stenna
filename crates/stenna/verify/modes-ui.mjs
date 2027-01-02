@@ -370,7 +370,8 @@ try {
     for (const step of ["Welcome", "Appearance", "Audio & hotkeys", "Voice model", "Language model", "Overview"]) {
       await guide.getByRole("button", { name: step, exact: true }).click();
       await noScroll(step);
-      if (step === "Voice model") {
+      // The models are the same however hotkeys work.
+      if (step === "Voice model" && shortcuts === "own") {
         assert.equal(await guide.getByRole("radio").count(), 5);
         await guide.getByRole("button", { name: "More models" }).click();
         const names = await guide.getByRole("radio").evaluateAll((all) => all.map((radio) => radio.labels[0].textContent));
@@ -382,7 +383,7 @@ try {
         const list = fresh.locator(".model-scroll");
         assert.ok(await list.evaluate((el) => el.scrollHeight > el.clientHeight), "The list scrolls");
         assert.ok(await guide.getByRole("radio", { name: /parakeet-v3/ }).evaluate((el) => el === document.activeElement), "Focus goes to the first one added");
-        await shot(fresh, `setup-more-models-${shortcuts}`);
+        await shot(fresh, `setup-more-models`);
         await guide.getByRole("radio", { name: /orukeet/ }).check();
         // Coming back shows the one chosen.
         await guide.getByRole("button", { name: "Overview", exact: true }).click();
@@ -422,6 +423,10 @@ try {
     await shot(busy, "download-failed");
     await failure.getByRole("button", { name: "Dismiss" }).click();
     await failure.waitFor({ state: "detached" });
+    // Another model's download does not hide that the voice model is missing, nor the other way round.
+    await patch({ ready: false, failed: { pack: "s1-mini", error: "No space." } });
+    await busy.getByText("S1-mini did not download. No space.").waitFor();
+    await busy.getByRole("button", { name: "Download Parakeet Ultra" }).waitFor();
     await busy.close();
   }
 

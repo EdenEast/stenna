@@ -16,12 +16,13 @@ export function WelcomeWindow() {
     request.catch((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)));
   }, []);
   const preview = overview?.welcomePreview ?? false;
-  const { appearance, updateAppearance } = useAppearance(run, !preview);
+  // Ending a preview clears `welcomePreview` a moment before this window closes.
+  const { appearance, updateAppearance } = useAppearance(run, overview !== undefined && overview.showWelcome && !preview);
   useEffect(() => on("reset-appearance", () => updateAppearance(ownLook)).stop, [updateAppearance]);
 
   if (!overview) return null;
   return (
     <WelcomeSetup preview={preview} overview={overview} appearance={appearance} updateAppearance={updateAppearance}
-      problem={problem} run={run} />
+      problem={problem} dismissProblem={() => setProblem(undefined)} run={run} />
   );
 }

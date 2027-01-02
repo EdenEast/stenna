@@ -199,13 +199,13 @@ fn a_failed_download_gives_its_reason_in_plain_words() {
         server.join().unwrap();
         reason
     };
-    let unreachable = "Stenna could not reach the download server. Check your internet connection.";
+    let lost = "The connection to the download server failed. Check your internet connection.";
 
-    assert_eq!(answer(Reply::CutAfter(1_000)), unreachable);
+    assert_eq!(answer(Reply::CutAfter(1_000)), lost);
     // Nothing listens once the listener is dropped.
     let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
-    assert_eq!(reason(format!("http://{}/", closed.unwrap())), unreachable);
-    assert_eq!(reason("http://stenna.invalid/".into()), unreachable);
+    assert_eq!(reason(format!("http://{}/", closed.unwrap())), lost);
+    assert_eq!(reason("http://stenna.invalid/".into()), lost);
     // A server that does not speak TLS.
     let plain = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("https://{}/", plain.local_addr().unwrap());
